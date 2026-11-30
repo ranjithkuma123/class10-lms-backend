@@ -1,0 +1,8 @@
+{
+  "name": "Class 10 SSC LMS",
+  "description": "AP & Telangana Class 10 SSC Learning Management System with SCERT subjects, chapter video lessons, notes, timed MCQ quizzes, gamified XP progress, and offline study vault.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
