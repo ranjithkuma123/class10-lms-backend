@@ -442,4 +442,32 @@ describe('Phase 8 Remediation — Migrations, Upload Persistence, Path-Leak & St
     });
     expect(persistentSvc.getStorageSummary().provider).toBe('persistent_disk');
   });
+
+  it('supports CORS_ALLOWED_ORIGINS, VIDEO_STORAGE_ROOT, and FRENZINE_* staging aliases in loadEnv()', () => {
+    const cfg = loadEnv({
+      NODE_ENV: 'production',
+      SUPABASE_URL: 'https://ycaouelfbmxxooaoytxt.supabase.co',
+      SUPABASE_ANON_KEY: 'staging-anon-key-1234567890123456',
+      SUPABASE_SERVICE_ROLE_KEY: 'staging-service-key-1234567890123456',
+      JWT_ACCESS_SECRET: 'staging-access-secret-minimum-32-chars-001',
+      JWT_REFRESH_SECRET: 'staging-refresh-secret-minimum-32-chars-002',
+      DEVICE_HASH_SECRET: 'staging-device-hmac-secret-min-32-chars-03',
+      RAZORPAY_MODE: 'test',
+      RAZORPAY_KEY_ID: 'rzp_test_staging123',
+      RAZORPAY_KEY_SECRET: 'rzp_test_secret_123',
+      RAZORPAY_WEBHOOK_SECRET: 'rzp_webhook_secret_123',
+      CORS_ALLOWED_ORIGINS: 'https://localhost,https://staging-admin.class10lms.in',
+      VIDEO_STORAGE_ROOT: '/var/data/class10lms',
+      FRENZINE_BASE_URL: 'http://class10-lms-frenzine-staging:5000',
+      FRENZINE_INTERNAL_SECRET: 'staging-worker-secret-minimum-32-chars!',
+    });
+
+    expect(cfg.ALLOWED_ORIGINS).toBe('https://localhost,https://staging-admin.class10lms.in');
+    expect(cfg.allowedOrigins).toEqual(['https://localhost', 'https://staging-admin.class10lms.in']);
+    expect(cfg.OFFLINE_VIDEO_STORAGE_DIR).toBe('/var/data/class10lms/offline_videos');
+    expect(cfg.OFFLINE_VIDEO_TEMP_DIR).toBe('/var/data/class10lms/tmp_jobs');
+    expect(cfg.RESOURCES_UPLOAD_DIR).toBe('/var/data/class10lms/resources');
+    expect(cfg.FRENZINE_WORKER_URL).toBe('http://class10-lms-frenzine-staging:5000');
+    expect(cfg.FRENZINE_WORKER_SECRET).toBe('staging-worker-secret-minimum-32-chars!');
+  });
 });

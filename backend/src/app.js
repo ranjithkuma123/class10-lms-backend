@@ -41,8 +41,11 @@ import {
   OfflineStorageService,
 } from './services/offlineStorageService.js';
 import { OfflineDownloadService } from './services/offlineDownloadService.js';
+import { VideoImportService } from './services/videoImportService.js';
 import {
   createAdminOfflineAssetRoutes,
+  createAdminVideoImportRoutes,
+  createInternalVideoImportRoutes,
   createOfflineDownloadRoutes,
 } from './routes/offlineDownloads.routes.js';
 
@@ -53,6 +56,8 @@ export function createApp({
   paymentGateway = null,
   integrityProvider = null,
   videoProvider = undefined,
+  videoImportWorkerClient = null,
+  videoImportDnsLookup = null,
   disableRateLimit = false,
 }) {
   ensureAdminStoreSupport(store);
@@ -86,7 +91,8 @@ export function createApp({
     // Exempt binary byte-range chunks from general JSON API burst throttle
     if (
       req.path.startsWith('/v1/playback/stream/') ||
-      /^\/v1\/downloads\/[^/]+\/stream$/.test(req.path)
+      /^\/v1\/downloads\/[^/]+\/stream$/.test(req.path) ||
+      /^\/v1\/internal\/video-imports\/[^/]+\/upload$/.test(req.path)
     ) {
       return next();
     }
@@ -256,6 +262,18 @@ export function createApp({
     adminAuthService,
     config,
   });
+  const videoImportService = new VideoImportService({
+    store,
+    storageService: offlineStorageService,
+    ffmpegProcessor,
+    adminAuthService,
+    workerClient: videoImportWorkerClient,
+    dnsLookup: videoImportDnsLookup,
+    config,
+  });
+  if (config.NODE_ENV !== 'test') {
+    videoImportService.reconcileStaleActiveJobs().catch(() => {});
+  }
 
   app.use(
     '/api/v1/admin',
@@ -263,6 +281,22 @@ export function createApp({
       offlineDownloadService,
       requireAdmin,
       requirePermission,
+    })
+  );
+
+  app.use(
+    '/api/v1/admin',
+    createAdminVideoImportRoutes({
+      videoImportService,
+      requireAdmin,
+      requirePermission,
+    })
+  );
+
+  app.use(
+    '/api/v1/internal',
+    createInternalVideoImportRoutes({
+      videoImportService,
     })
   );
 
@@ -299,6 +333,7 @@ export function createApp({
       ffmpegProcessor,
       offlineStorageService,
       offlineDownloadService,
+      videoImportService,
     },
   };
 }

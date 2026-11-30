@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+downloads_files/
+worker_tmp/
+tests/
+.env
+.env.*
+*.mp4
+*.part
+*.ytdl
+cookies.txt
+*.cookies

@@ -59,9 +59,11 @@ export function parseByteRange(rangeHeader, totalSize) {
  * NEVER buffers full MP4 files into Node.js memory and NEVER exposes raw filesystem paths.
  */
 export class OfflineStorageService {
-  constructor({ config = {}, videoProvider = null, logger = console } = {}) {
+  constructor({ config = {}, videoProvider = null, diskStatFn = null, logger = console } = {}) {
     this.config = config;
     this.videoProvider = videoProvider;
+    this.diskStatFn = diskStatFn || (typeof fs.statfsSync === 'function' ? fs.statfsSync : null);
+    this.minFreeBytes = Number(config.OFFLINE_DISK_MIN_FREE_BYTES ?? 50 * 1024 * 1024);
     this.logger = logger;
     this.provider = config.OFFLINE_VIDEO_STORAGE_PROVIDER || 'persistent_disk';
     if (!['persistent_disk', 'pikpak_local'].includes(this.provider)) {
@@ -74,16 +76,76 @@ export class OfflineStorageService {
     this.persistentDir = config.OFFLINE_VIDEO_STORAGE_DIR
       ? path.resolve(config.OFFLINE_VIDEO_STORAGE_DIR)
       : DEFAULT_PERSISTENT_OFFLINE_DIR;
+
+    if (config.RESOURCES_UPLOAD_DIR) {
+      const resourcesDir = path.resolve(config.RESOURCES_UPLOAD_DIR);
+      const pNorm = this.persistentDir.toLowerCase();
+      const rNorm = resourcesDir.toLowerCase();
+      if (pNorm === rNorm || pNorm.startsWith(`${rNorm}${path.sep.toLowerCase()}`) || rNorm.startsWith(`${pNorm}${path.sep.toLowerCase()}`)) {
+        throw new AppError(
+          'OFFLINE_VIDEO_STORAGE_DIR must be strictly isolated from RESOURCES_UPLOAD_DIR.',
+          500,
+          'STORAGE_ISOLATION_VIOLATION'
+        );
+      }
+    }
+  }
+
+  getAvailableDiskBytes() {
+    if (typeof this.diskStatFn !== 'function') return null;
+    try {
+      fs.mkdirSync(this.persistentDir, { recursive: true });
+      const st = this.diskStatFn(this.persistentDir);
+      const bsize = Number(st?.bsize || 4096);
+      const availBlocks = Number(st?.bavail ?? st?.bfree ?? 0);
+      return availBlocks * bsize;
+    } catch {
+      return null;
+    }
+  }
+
+  assertAvailableDiskSpace(requiredBytes = 0, { minFreeBytes = this.minFreeBytes } = {}) {
+    const avail = this.getAvailableDiskBytes();
+    if (avail === null || !Number.isFinite(avail)) return;
+    const needed = Math.max(0, Number(requiredBytes || 0)) + Math.max(0, Number(minFreeBytes || 0));
+    if (avail < needed) {
+      throw new AppError(
+        'Insufficient persistent disk capacity on LMS backend to store this video safely.',
+        507,
+        'INSUFFICIENT_DISK_SPACE'
+      );
+    }
   }
 
   getStorageSummary() {
+    let disk = null;
+    try {
+      fs.mkdirSync(this.persistentDir, { recursive: true });
+      if (typeof this.diskStatFn === 'function') {
+        const st = this.diskStatFn(this.persistentDir);
+        const bsize = Number(st.bsize || 4096);
+        const totalBytes = Number(st.blocks || 0) * bsize;
+        const availBytes = Number(st.bavail ?? st.bfree ?? 0) * bsize;
+        const freePercent = totalBytes > 0 ? Math.round((availBytes / totalBytes) * 1000) / 10 : null;
+        disk = {
+          diskTotalBytes: totalBytes,
+          diskAvailableBytes: availBytes,
+          diskFreePercent: freePercent,
+        };
+      }
+    } catch {
+      disk = null;
+    }
+
     return {
       provider: this.provider,
       supportsRangeResume: true,
       persistentDirConfigured: Boolean(this.config.OFFLINE_VIDEO_STORAGE_DIR),
       isCommercialSafe: this.provider !== 'pikpak_local',
       cloudObjectStorageDisabled: true,
+      resourcesUploadDirIsolated: true,
       androidOfflineDirectory: 'context.noBackupFilesDir/offline_lessons/',
+      ...(disk || {}),
     };
   }
 
@@ -110,9 +172,13 @@ export class OfflineStorageService {
   /**
    * Moves a prepared MP4 file from temporary workspace into private persistent server disk.
    */
-  async commitPreparedFile({ lessonId, qualityLabel = '720p', originalFileName = 'lesson.mp4', sourceFilePath }) {
+  async commitPreparedFile({ lessonId, qualityLabel = '720p', originalFileName = 'lesson.mp4', sourceFilePath, useOpaqueAssetKey = false }) {
     const safeName = sanitizeMediaFileName(originalFileName, 'lesson.mp4');
-    const uniqueKey = `${lessonId}/${qualityLabel}_${Date.now()}_${crypto.randomBytes(6).toString('hex')}_${safeName}`;
+    const safeQuality = String(qualityLabel || '720p').replace(/[^a-zA-Z0-9_-]/g, '') || '720p';
+    const assetToken = crypto.randomUUID();
+    const uniqueKey = useOpaqueAssetKey
+      ? `${lessonId}/${assetToken}_${safeQuality}.mp4`
+      : `${lessonId}/${safeQuality}_${Date.now()}_${crypto.randomBytes(6).toString('hex')}_${safeName}`;
 
     // Strictly local server disk (zero third-party cloud object storage)
     const targetPath = this.resolvePersistentDiskPath(uniqueKey);
@@ -123,10 +189,18 @@ export class OfflineStorageService {
     try {
       await fs.promises.rename(sourceFilePath, targetPath);
     } catch (err) {
-      // Cross-device rename fallback (e.g. /tmp -> mounted persistent volume)
+      // Cross-device rename fallback (e.g. /tmp -> mounted persistent volume):
+      // Stage into same-filesystem .part file first, then atomically rename to targetPath.
       if (err.code === 'EXDEV') {
-        await fs.promises.copyFile(sourceFilePath, targetPath);
-        await fs.promises.unlink(sourceFilePath).catch(() => { });
+        const stagingPart = `${targetPath}.part_${crypto.randomUUID()}`;
+        try {
+          await fs.promises.copyFile(sourceFilePath, stagingPart);
+          await fs.promises.rename(stagingPart, targetPath);
+          await fs.promises.unlink(sourceFilePath).catch(() => { });
+        } catch (copyErr) {
+          await fs.promises.unlink(stagingPart).catch(() => { });
+          throw copyErr;
+        }
       } else {
         throw err;
       }

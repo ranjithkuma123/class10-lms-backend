@@ -9,6 +9,7 @@ const envSchema = z.object({
     .default(
       'https://localhost,https://app.class10lms.in,http://localhost:5173,http://127.0.0.1:5173,http://10.0.2.2:5173,http://localhost:5174,http://127.0.0.1:5174'
     ),
+  CORS_ALLOWED_ORIGINS: z.string().optional().default(''),
 
   SUPABASE_URL: z.string().url('SUPABASE_URL must be a valid HTTPS URL'),
   SUPABASE_ANON_KEY: z.string().min(20, 'SUPABASE_ANON_KEY is required'),
@@ -64,7 +65,28 @@ const envSchema = z.object({
     .default('wipe_on_logout'),
   FFMPEG_PATH: z.string().optional().default(''),
   FFPROBE_PATH: z.string().optional().default(''),
+
+  // Frenzine Downly Admin-Only Video URL Import Worker Config:
+  VIDEO_STORAGE_ROOT: z.string().optional().default(''),
+  FRENZINE_WORKER_URL: z.string().optional().default(''),
+  FRENZINE_BASE_URL: z.string().optional().default(''),
+  FRENZINE_WORKER_HOSTPORT: z.string().optional().default(''),
+  BACKEND_INTERNAL_URL: z.string().optional().default(''),
+  FRENZINE_WORKER_SECRET: z.string().optional().default(''),
+  FRENZINE_INTERNAL_SECRET: z.string().optional().default(''),
+  FRENZINE_ALLOWED_DOMAINS: z.string().optional().default('facebook.com,fb.watch,fb.com'),
+  FRENZINE_MAX_IMPORT_MB: z.coerce.number().int().min(10).max(2048).default(512),
+  FRENZINE_MAX_DURATION_SECONDS: z.coerce.number().int().min(30).max(14400).default(7200),
+  FRENZINE_JOB_TIMEOUT_SECONDS: z.coerce.number().int().min(30).max(1800).default(600),
+  FRENZINE_MAX_CONCURRENT_JOBS: z.coerce.number().int().min(1).max(5).default(2),
+  OFFLINE_DISK_MIN_FREE_BYTES: z.coerce.number().int().min(0).default(50 * 1024 * 1024),
 });
+
+function normalizeInternalHttpUrl(raw) {
+  const val = String(raw || '').trim().replace(/\/+$/, '');
+  if (!val) return '';
+  return /^https?:\/\//i.test(val) ? val : `http://${val}`;
+}
 
 export function loadEnv(rawEnv = process.env) {
   const parsed = envSchema.safeParse(rawEnv);
@@ -76,9 +98,30 @@ export function loadEnv(rawEnv = process.env) {
   }
 
   const data = parsed.data;
+  const root = String(data.VIDEO_STORAGE_ROOT || '').trim().replace(/[\\/]+$/, '');
+  const hasExplicitAllowedOrigins =
+    rawEnv.ALLOWED_ORIGINS !== undefined && String(rawEnv.ALLOWED_ORIGINS).trim() !== '';
+  const hasCorsAlias =
+    rawEnv.CORS_ALLOWED_ORIGINS !== undefined && String(rawEnv.CORS_ALLOWED_ORIGINS).trim() !== '';
+  const resolvedAllowedOrigins =
+    !hasExplicitAllowedOrigins && hasCorsAlias ? data.CORS_ALLOWED_ORIGINS : data.ALLOWED_ORIGINS;
+
   return {
     ...data,
-    allowedOrigins: data.ALLOWED_ORIGINS.split(',')
+    OFFLINE_VIDEO_STORAGE_DIR:
+      data.OFFLINE_VIDEO_STORAGE_DIR || (root ? `${root}/offline_videos` : ''),
+    OFFLINE_VIDEO_TEMP_DIR:
+      data.OFFLINE_VIDEO_TEMP_DIR || (root ? `${root}/tmp_jobs` : ''),
+    RESOURCES_UPLOAD_DIR:
+      data.RESOURCES_UPLOAD_DIR || (root ? `${root}/resources` : ''),
+    FRENZINE_WORKER_URL: normalizeInternalHttpUrl(
+      data.FRENZINE_WORKER_URL || data.FRENZINE_BASE_URL || data.FRENZINE_WORKER_HOSTPORT || ''
+    ),
+    BACKEND_INTERNAL_URL: normalizeInternalHttpUrl(data.BACKEND_INTERNAL_URL || ''),
+    FRENZINE_WORKER_SECRET: data.FRENZINE_WORKER_SECRET || data.FRENZINE_INTERNAL_SECRET || '',
+    ALLOWED_ORIGINS: resolvedAllowedOrigins,
+    allowedOrigins: resolvedAllowedOrigins
+      .split(',')
       .map((o) => o.trim())
       .filter(Boolean),
   };

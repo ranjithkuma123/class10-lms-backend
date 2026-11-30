@@ -37,6 +37,18 @@ const registerExternalAssetSchema = z.object({
   sha256Checksum: z.string().regex(/^[a-fA-F0-9]{64}$/, 'Valid 64-char SHA-256 hex checksum required'),
 });
 
+const createVideoImportSchema = z.object({
+  lessonId: z.string().uuid('Valid lessonId UUID is required'),
+  sourceType: z.enum(['facebook', 'authorized_url']).optional().default('facebook'),
+  sourceUrl: z.string().min(8).max(2000),
+  qualityLabel: z.string().max(32).optional().default('720p'),
+  replaceExisting: z.boolean().optional().default(false),
+});
+
+const retryVideoImportSchema = z.object({
+  replaceExisting: z.boolean().optional().default(true),
+});
+
 /**
  * Student Offline Video Download & Safe Lesson Detail Routes (mounted at /api/v1).
  *
@@ -366,6 +378,148 @@ export function createAdminOfflineAssetRoutes({
           ipAddress: req.ip,
         });
         res.json({ success: true, data });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  return router;
+}
+
+/**
+ * Admin-Only Video URL Import Routes (mounted at /api/v1/admin).
+ * Never exposed to students; source URLs remain isolated in backend/Supabase.
+ */
+export function createAdminVideoImportRoutes({
+  videoImportService,
+  requireAdmin,
+  requirePermission,
+}) {
+  const router = Router();
+
+  router.get(
+    '/video-imports',
+    requireAdmin,
+    requirePermission(['videos:manage', 'content:read']),
+    async (req, res, next) => {
+      try {
+        const data = await videoImportService.listImportJobs({
+          admin: req.admin,
+          lessonId: req.query.lessonId || null,
+          status: req.query.status || null,
+          limit: req.query.limit ? Number(req.query.limit) : 50,
+        });
+        res.json({ success: true, data });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  router.post(
+    '/video-imports',
+    requireAdmin,
+    requirePermission('videos:manage'),
+    validate({ body: createVideoImportSchema }),
+    async (req, res, next) => {
+      try {
+        const data = await videoImportService.createImportJob({
+          admin: req.admin,
+          lessonId: req.body.lessonId,
+          sourceType: req.body.sourceType,
+          sourceUrl: req.body.sourceUrl,
+          qualityLabel: req.body.qualityLabel,
+          replaceExisting: req.body.replaceExisting,
+          ipAddress: req.ip,
+        });
+        res.status(data.duplicatePrevented ? 200 : 202).json({ success: true, data });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  router.get(
+    '/video-imports/:jobId',
+    requireAdmin,
+    requirePermission(['videos:manage', 'content:read']),
+    validate({ params: uuidParam('jobId') }),
+    async (req, res, next) => {
+      try {
+        const data = await videoImportService.getImportJob({
+          admin: req.admin,
+          jobId: req.params.jobId,
+        });
+        res.json({ success: true, data });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  router.post(
+    '/video-imports/:jobId/retry',
+    requireAdmin,
+    requirePermission('videos:manage'),
+    validate({ params: uuidParam('jobId'), body: retryVideoImportSchema }),
+    async (req, res, next) => {
+      try {
+        const data = await videoImportService.retryImportJob({
+          admin: req.admin,
+          jobId: req.params.jobId,
+          replaceExisting: req.body.replaceExisting,
+          ipAddress: req.ip,
+        });
+        res.status(data.duplicatePrevented ? 200 : 202).json({ success: true, data });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  router.post(
+    '/video-imports/:jobId/cancel',
+    requireAdmin,
+    requirePermission('videos:manage'),
+    validate({ params: uuidParam('jobId') }),
+    async (req, res, next) => {
+      try {
+        const data = await videoImportService.cancelImportJob({
+          admin: req.admin,
+          jobId: req.params.jobId,
+          ipAddress: req.ip,
+        });
+        res.json({ success: true, data });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  return router;
+}
+
+/**
+ * Authenticated Service-to-Service Internal Upload Routes (mounted at /api/v1/internal).
+ * Zero student/public/JWT fallback: verifies FRENZINE_WORKER_SECRET / FRENZINE_INTERNAL_SECRET only.
+ */
+export function createInternalVideoImportRoutes({ videoImportService }) {
+  const router = Router();
+
+  router.post(
+    '/video-imports/:jobId/upload',
+    validate({ params: uuidParam('jobId') }),
+    async (req, res, next) => {
+      try {
+        const result = await videoImportService.receiveInternalUpload({
+          jobId: req.params.jobId,
+          req,
+          headers: req.headers,
+          replaceExisting: String(req.query.replaceExisting || '').toLowerCase() === 'true',
+          ipAddress: req.ip,
+        });
+        res.status(result.idempotent ? 200 : 201).json({ success: true, data: result });
       } catch (err) {
         next(err);
       }

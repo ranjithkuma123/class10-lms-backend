@@ -5,20 +5,13 @@
 
     <meta charset="UTF-8">
 
-    <meta
-        name="viewport"
-        content="width=device-width, initial-scale=1.0"
-    >
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
     <title>Frenzine Downly - Video Downloader</title>
 
-    <meta
-        name="description"
-        content="Fast and simple online video downloader."
-    >
+    <meta name="description" content="Fast and simple online video downloader.">
 
     <style>
-
         * {
             margin: 0;
             padding: 0;
@@ -31,7 +24,7 @@
             --card2: #171a24;
             --text: #ffffff;
             --muted: #9499aa;
-            --border: rgba(255,255,255,.08);
+            --border: rgba(255, 255, 255, .08);
             --primary: #7c5cff;
             --primary2: #a06cff;
             --danger: #ff5d73;
@@ -41,11 +34,9 @@
         body {
             min-height: 100vh;
             background:
-                radial-gradient(
-                    circle at 50% -10%,
-                    rgba(124,92,255,.22),
-                    transparent 40%
-                ),
+                radial-gradient(circle at 50% -10%,
+                    rgba(124, 92, 255, .22),
+                    transparent 40%),
                 var(--bg);
 
             color: var(--text);
@@ -89,7 +80,7 @@
             border-radius: 999px;
             color: var(--muted);
             font-size: 13px;
-            background: rgba(255,255,255,.03);
+            background: rgba(255, 255, 255, .03);
         }
 
         /* HERO */
@@ -108,11 +99,9 @@
 
         .hero h1 span {
             background:
-                linear-gradient(
-                    90deg,
+                linear-gradient(90deg,
                     #8d72ff,
-                    #c38cff
-                );
+                    #c38cff);
 
             -webkit-background-clip: text;
             background-clip: text;
@@ -134,18 +123,16 @@
             margin: 35px auto 0;
 
             background:
-                linear-gradient(
-                    145deg,
-                    rgba(255,255,255,.07),
-                    rgba(255,255,255,.025)
-                );
+                linear-gradient(145deg,
+                    rgba(255, 255, 255, .07),
+                    rgba(255, 255, 255, .025));
 
             border: 1px solid var(--border);
             border-radius: 24px;
             padding: 12px;
 
             box-shadow:
-                0 30px 80px rgba(0,0,0,.35);
+                0 30px 80px rgba(0, 0, 0, .35);
         }
 
         .input-row {
@@ -171,7 +158,7 @@
         }
 
         .url-input:focus {
-            border-color: rgba(124,92,255,.7);
+            border-color: rgba(124, 92, 255, .7);
         }
 
         .main-btn {
@@ -181,11 +168,9 @@
             padding: 0 27px;
 
             background:
-                linear-gradient(
-                    135deg,
+                linear-gradient(135deg,
                     var(--primary),
-                    var(--primary2)
-                );
+                    var(--primary2));
 
             color: white;
 
@@ -327,7 +312,7 @@
 
             border-radius: 50%;
 
-            border: 3px solid rgba(255,255,255,.1);
+            border: 3px solid rgba(255, 255, 255, .1);
 
             border-top-color: var(--primary2);
 
@@ -359,9 +344,9 @@
 
             border-radius: 13px;
 
-            background: rgba(255,93,115,.08);
+            background: rgba(255, 93, 115, .08);
 
-            border: 1px solid rgba(255,93,115,.2);
+            border: 1px solid rgba(255, 93, 115, .2);
 
             color: #ff9aaa;
         }
@@ -396,7 +381,7 @@
             display: grid;
             place-items: center;
 
-            background: rgba(124,92,255,.13);
+            background: rgba(124, 92, 255, .13);
 
             border-radius: 12px;
 
@@ -471,7 +456,6 @@
             }
 
         }
-
     </style>
 
 </head>
@@ -511,19 +495,10 @@
 
                 <div class="input-row">
 
-                    <input
-                        id="url"
-                        class="url-input"
-                        type="url"
-                        placeholder="Paste video URL here..."
-                        autocomplete="off"
-                    >
+                    <input id="url" class="url-input" type="url" placeholder="Paste video URL here..."
+                        autocomplete="off">
 
-                    <button
-                        id="analyzeBtn"
-                        class="main-btn"
-                        onclick="analyzeVideo()"
-                    >
+                    <button id="analyzeBtn" class="main-btn" onclick="analyzeVideo()">
                         Analyze
                     </button>
 
@@ -538,7 +513,7 @@
 
             <span class="spinner"></span>
 
-            Processing video...
+            <span id="loaderText">Processing video...</span>
 
         </div>
 
@@ -550,26 +525,15 @@
 
             <div class="video-preview">
 
-                <img
-                    id="thumbnail"
-                    class="thumbnail"
-                    src=""
-                    alt="Video thumbnail"
-                >
+                <img id="thumbnail" class="thumbnail" src="" alt="Video thumbnail">
 
                 <div class="video-details">
 
-                    <div
-                        id="title"
-                        class="video-title"
-                    >
+                    <div id="title" class="video-title">
                         Video
                     </div>
 
-                    <div
-                        id="meta"
-                        class="video-meta"
-                    >
+                    <div id="meta" class="video-meta">
                     </div>
 
                 </div>
@@ -597,10 +561,7 @@
 
                 </select>
 
-                <button
-                    class="download-btn"
-                    onclick="downloadMedia()"
-                >
+                <button class="download-btn" onclick="downloadMedia()">
                     Download
                 </button>
 
@@ -671,498 +632,531 @@
     </div>
 
 
-<script>
+    <script>
 
-let currentURL = "";
-
-
-/* -------------------------------------------
-   Utility
-------------------------------------------- */
-
-function showError(message) {
-
-    const box = document.getElementById("error");
-
-    box.textContent = message;
-
-    box.style.display = "block";
-}
+        let currentURL = "";
 
 
-function hideError() {
+        /* -------------------------------------------
+           Utility
+        ------------------------------------------- */
 
-    document.getElementById("error").style.display = "none";
+        function showError(message) {
 
-}
+            const box = document.getElementById("error");
 
+            box.textContent = message;
 
-function showLoader(show) {
-
-    document.getElementById("loader").style.display =
-        show ? "block" : "none";
-
-}
-
-
-/* -------------------------------------------
-   Analyze
-------------------------------------------- */
-
-async function analyzeVideo() {
-
-    const input =
-        document.getElementById("url");
-
-    const button =
-        document.getElementById("analyzeBtn");
-
-    const url =
-        input.value.trim();
+            box.style.display = "block";
+        }
 
 
-    hideError();
+        function hideError() {
 
-    document.getElementById("result").style.display =
-        "none";
-
-
-    if (!url) {
-
-        showError(
-            "Please paste a video URL first."
-        );
-
-        return;
-    }
-
-
-    currentURL = url;
-
-    button.disabled = true;
-
-    showLoader(true);
-
-
-    try {
-
-        const response =
-            await fetch("/api/info", {
-
-                method: "POST",
-
-                headers: {
-                    "Content-Type":
-                        "application/json"
-                },
-
-                body: JSON.stringify({
-                    url: url
-                })
-
-            });
-
-
-        const data =
-            await response.json();
-
-
-        if (!data.success) {
-
-            throw new Error(
-                data.error ||
-                "Unable to process this URL."
-            );
+            document.getElementById("error").style.display = "none";
 
         }
 
 
-        document.getElementById(
-            "title"
-        ).textContent =
-            data.title || "Video";
+        function showLoader(show, message = "Processing video...") {
+
+            const loaderText = document.getElementById("loaderText");
+
+            if (loaderText) {
+                loaderText.textContent = message;
+            }
+
+            document.getElementById("loader").style.display =
+                show ? "block" : "none";
+
+        }
 
 
-        document.getElementById(
-            "meta"
-        ).textContent =
-            buildMeta(data);
+        /* -------------------------------------------
+           Analyze
+        ------------------------------------------- */
+
+        async function analyzeVideo() {
+
+            const input =
+                document.getElementById("url");
+
+            const button =
+                document.getElementById("analyzeBtn");
+
+            const url =
+                input.value.trim();
 
 
-        const thumbnail =
-            document.getElementById(
-                "thumbnail"
-            );
+            hideError();
 
-
-        if (data.thumbnail) {
-
-            thumbnail.src =
-                data.thumbnail;
-
-            thumbnail.style.display =
-                "block";
-
-        } else {
-
-            thumbnail.style.display =
+            document.getElementById("result").style.display =
                 "none";
 
-        }
 
+            if (!url) {
 
-        const quality =
-            document.getElementById(
-                "quality"
-            );
-
-
-        quality.innerHTML = "";
-
-
-        const best =
-            document.createElement("option");
-
-        best.value = "best";
-
-        best.textContent =
-            "Best available quality";
-
-        quality.appendChild(best);
-
-
-        const heights = new Set();
-
-
-        (data.formats || []).forEach(
-            format => {
-
-                const height =
-                    Number(format.height);
-
-                if (
-                    !height ||
-                    heights.has(height)
-                ) {
-                    return;
-                }
-
-
-                heights.add(height);
-
-
-                const option =
-                    document.createElement(
-                        "option"
-                    );
-
-                option.value =
-                    String(height);
-
-                option.textContent =
-                    `${height}p`;
-
-                quality.appendChild(
-                    option
+                showError(
+                    "Please paste a video URL first."
                 );
 
+                return;
             }
-        );
 
 
-        document.getElementById(
-            "result"
-        ).style.display =
-            "block";
+            currentURL = url;
 
+            button.disabled = true;
 
-        document.getElementById(
-            "result"
-        ).scrollIntoView({
-            behavior: "smooth",
-            block: "center"
-        });
+            showLoader(true);
 
-
-    } catch (error) {
-
-        showError(
-            error.message ||
-            "Something went wrong."
-        );
-
-    } finally {
-
-        button.disabled = false;
-
-        showLoader(false);
-
-    }
-
-}
-
-
-/* -------------------------------------------
-   Metadata
-------------------------------------------- */
-
-function buildMeta(data) {
-
-    const parts = [];
-
-
-    if (data.uploader) {
-
-        parts.push(
-            data.uploader
-        );
-
-    }
-
-
-    if (data.duration) {
-
-        parts.push(
-            formatDuration(
-                data.duration
-            )
-        );
-
-    }
-
-
-    return parts.join(" • ");
-
-}
-
-
-function formatDuration(seconds) {
-
-    seconds =
-        Number(seconds) || 0;
-
-
-    const hours =
-        Math.floor(
-            seconds / 3600
-        );
-
-
-    const minutes =
-        Math.floor(
-            (seconds % 3600) / 60
-        );
-
-
-    const secs =
-        Math.floor(
-            seconds % 60
-        );
-
-
-    if (hours > 0) {
-
-        return [
-            hours,
-            String(minutes).padStart(2, "0"),
-            String(secs).padStart(2, "0")
-        ].join(":");
-
-    }
-
-
-    return [
-        minutes,
-        String(secs).padStart(2, "0")
-    ].join(":");
-
-}
-
-
-/* -------------------------------------------
-   Download
-------------------------------------------- */
-
-async function downloadMedia() {
-
-    const type =
-        document.getElementById(
-            "type"
-        ).value;
-
-
-    const quality =
-        document.getElementById(
-            "quality"
-        ).value;
-
-
-    if (!currentURL) {
-
-        showError(
-            "Please analyze a video first."
-        );
-
-        return;
-    }
-
-
-    hideError();
-
-    showLoader(true);
-
-
-    try {
-
-        const response =
-            await fetch(
-                "/api/download",
-                {
-
-                    method: "POST",
-
-                    headers: {
-                        "Content-Type":
-                            "application/json"
-                    },
-
-                    body: JSON.stringify({
-
-                        url: currentURL,
-
-                        quality: quality,
-
-                        type: type
-
-                    })
-
-                }
-            );
-
-
-        if (!response.ok) {
-
-            let message =
-                "Download failed.";
 
             try {
+
+                const response =
+                    await fetch("/api/info", {
+
+                        method: "POST",
+
+                        headers: {
+                            "Content-Type":
+                                "application/json"
+                        },
+
+                        body: JSON.stringify({
+                            url: url
+                        })
+
+                    });
+
 
                 const data =
                     await response.json();
 
-                message =
-                    data.error ||
-                    message;
 
-            } catch (_) {}
+                if (!data.success) {
 
-            throw new Error(
-                message
-            );
-        }
+                    throw new Error(
+                        data.error ||
+                        "Unable to process this URL."
+                    );
 
-
-        const blob =
-            await response.blob();
+                }
 
 
-        const disposition =
-            response.headers.get(
-                "Content-Disposition"
-            );
+                document.getElementById(
+                    "title"
+                ).textContent =
+                    data.title || "Video";
 
 
-        let filename =
-            type === "audio"
-                ? "audio.mp3"
-                : "video.mp4";
+                document.getElementById(
+                    "meta"
+                ).textContent =
+                    buildMeta(data);
 
 
-        if (disposition) {
+                const thumbnail =
+                    document.getElementById(
+                        "thumbnail"
+                    );
 
-            const match =
-                disposition.match(
-                    /filename="?([^"]+)"?/i
+
+                if (data.thumbnail) {
+
+                    thumbnail.src =
+                        data.thumbnail;
+
+                    thumbnail.style.display =
+                        "block";
+
+                } else {
+
+                    thumbnail.style.display =
+                        "none";
+
+                }
+
+
+                const quality =
+                    document.getElementById(
+                        "quality"
+                    );
+
+
+                quality.innerHTML = "";
+
+
+                const best =
+                    document.createElement("option");
+
+                best.value = "best";
+
+                best.textContent =
+                    "Best available quality";
+
+                quality.appendChild(best);
+
+
+                const heights = new Set();
+
+
+                (data.formats || []).forEach(
+                    format => {
+
+                        const height =
+                            Number(format.height);
+
+                        if (
+                            !height ||
+                            heights.has(height)
+                        ) {
+                            return;
+                        }
+
+
+                        heights.add(height);
+
+
+                        const option =
+                            document.createElement(
+                                "option"
+                            );
+
+                        option.value =
+                            String(height);
+
+                        option.textContent =
+                            `${height}p`;
+
+                        quality.appendChild(
+                            option
+                        );
+
+                    }
                 );
 
-            if (match && match[1]) {
 
-                filename =
-                    match[1];
+                document.getElementById(
+                    "result"
+                ).style.display =
+                    "block";
+
+
+                document.getElementById(
+                    "result"
+                ).scrollIntoView({
+                    behavior: "smooth",
+                    block: "center"
+                });
+
+
+            } catch (error) {
+
+                showError(
+                    error.message ||
+                    "Something went wrong."
+                );
+
+            } finally {
+
+                button.disabled = false;
+
+                showLoader(false);
 
             }
 
         }
 
 
-        const blobURL =
-            window.URL.createObjectURL(
-                blob
+        /* -------------------------------------------
+           Metadata
+        ------------------------------------------- */
+
+        function buildMeta(data) {
+
+            const parts = [];
+
+
+            if (data.uploader) {
+
+                parts.push(
+                    data.uploader
+                );
+
+            }
+
+
+            if (data.duration) {
+
+                parts.push(
+                    formatDuration(
+                        data.duration
+                    )
+                );
+
+            }
+
+
+            return parts.join(" • ");
+
+        }
+
+
+        function formatDuration(seconds) {
+
+            seconds =
+                Number(seconds) || 0;
+
+
+            const hours =
+                Math.floor(
+                    seconds / 3600
+                );
+
+
+            const minutes =
+                Math.floor(
+                    (seconds % 3600) / 60
+                );
+
+
+            const secs =
+                Math.floor(
+                    seconds % 60
+                );
+
+
+            if (hours > 0) {
+
+                return [
+                    hours,
+                    String(minutes).padStart(2, "0"),
+                    String(secs).padStart(2, "0")
+                ].join(":");
+
+            }
+
+
+            return [
+                minutes,
+                String(secs).padStart(2, "0")
+            ].join(":");
+
+        }
+
+
+        /* -------------------------------------------
+           Download
+        ------------------------------------------- */
+
+        async function downloadMedia() {
+
+            const type =
+                document.getElementById(
+                    "type"
+                ).value;
+
+
+            const quality =
+                document.getElementById(
+                    "quality"
+                ).value;
+
+
+            if (!currentURL) {
+
+                showError(
+                    "Please analyze a video first."
+                );
+
+                return;
+            }
+
+
+            const jobId = (
+                window.crypto && typeof window.crypto.randomUUID === "function"
+                    ? window.crypto.randomUUID().replace(/-/g, "")
+                    : `${Date.now().toString(16)}${Math.random().toString(16).slice(2, 10)}`
             );
 
+            let progressTimer = null;
 
-        const link =
-            document.createElement("a");
+            hideError();
 
-
-        link.href =
-            blobURL;
-
-        link.download =
-            filename;
-
-        document.body.appendChild(
-            link
-        );
-
-        link.click();
-
-        link.remove();
+            showLoader(true, "Preparing download...");
 
 
-        window.URL.revokeObjectURL(
-            blobURL
-        );
+            try {
+
+                progressTimer = setInterval(async () => {
+                    try {
+                        const progressRes = await fetch(`/api/progress/${encodeURIComponent(jobId)}`);
+                        if (!progressRes.ok) {
+                            return;
+                        }
+                        const progressData = await progressRes.json();
+                        if (progressData.success && progressData.stage) {
+                            showLoader(true, progressData.stage);
+                        }
+                    } catch (_) { }
+                }, 500);
+
+                const response =
+                    await fetch(
+                        "/api/download",
+                        {
+
+                            method: "POST",
+
+                            headers: {
+                                "Content-Type":
+                                    "application/json"
+                            },
+
+                            body: JSON.stringify({
+
+                                url: currentURL,
+
+                                quality: quality,
+
+                                type: type,
+
+                                job_id: jobId
+
+                            })
+
+                        }
+                    );
 
 
-    } catch (error) {
+                if (!response.ok) {
 
-        showError(
-            error.message ||
-            "Download failed."
-        );
+                    let message =
+                        "Download failed.";
 
-    } finally {
+                    try {
 
-        showLoader(false);
+                        const data =
+                            await response.json();
 
-    }
+                        message =
+                            data.error ||
+                            message;
 
-}
+                    } catch (_) { }
+
+                    throw new Error(
+                        message
+                    );
+                }
 
 
-/* -------------------------------------------
-   Enter key
-------------------------------------------- */
+                const blob =
+                    await response.blob();
 
-document
-    .getElementById("url")
-    .addEventListener(
-        "keydown",
-        event => {
 
-            if (
-                event.key === "Enter"
-            ) {
+                const disposition =
+                    response.headers.get(
+                        "Content-Disposition"
+                    );
 
-                analyzeVideo();
+
+                let filename =
+                    type === "audio"
+                        ? "audio.mp3"
+                        : "video.mp4";
+
+
+                if (disposition) {
+
+                    const match =
+                        disposition.match(
+                            /filename="?([^"]+)"?/i
+                        );
+
+                    if (match && match[1]) {
+
+                        filename =
+                            match[1];
+
+                    }
+
+                }
+
+
+                const blobURL =
+                    window.URL.createObjectURL(
+                        blob
+                    );
+
+
+                const link =
+                    document.createElement("a");
+
+
+                link.href =
+                    blobURL;
+
+                link.download =
+                    filename;
+
+                document.body.appendChild(
+                    link
+                );
+
+                link.click();
+
+                link.remove();
+
+
+                window.URL.revokeObjectURL(
+                    blobURL
+                );
+
+
+            } catch (error) {
+
+                showError(
+                    error.message ||
+                    "Download failed."
+                );
+
+            } finally {
+
+                if (progressTimer) {
+                    clearInterval(progressTimer);
+                }
+
+                showLoader(false);
 
             }
 
         }
-    );
 
-</script>
+
+        /* -------------------------------------------
+           Enter key
+        ------------------------------------------- */
+
+        document
+            .getElementById("url")
+            .addEventListener(
+                "keydown",
+                event => {
+
+                    if (
+                        event.key === "Enter"
+                    ) {
+
+                        analyzeVideo();
+
+                    }
+
+                }
+            );
+
+    </script>
 
 </body>
 

@@ -43,4 +43,11 @@ Thumbs.db
 hs_err_*.log
 replay_*.log
 *.txt
+!frenzine downly/frenzine downly/requirements.txt
+
+# Python & Frenzine Downly runtime caches/scratch
+__pycache__/
+*.pyc
+frenzine downly/frenzine downly/downloads_files/
+frenzine downly/frenzine downly/worker_tmp/
 

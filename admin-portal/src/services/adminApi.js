@@ -157,6 +157,14 @@ export const adminApi = {
   registerLessonOfflineAsset: (lessonId, data) =>
     req(`/lessons/${lessonId}/offline-assets`, { method: 'POST', body: data }),
   deleteLessonOfflineAsset: (assetId) => req(`/offline-assets/${assetId}`, { method: 'DELETE' }),
+
+  // Video URL Import Jobs (Admin-Only -> Frenzine Downly -> Offline Vault)
+  listVideoImports: (filters) => req(`/video-imports${toQuery(filters)}`),
+  getVideoImport: (jobId) => req(`/video-imports/${jobId}`),
+  createVideoImport: (data) => req('/video-imports', { method: 'POST', body: data }),
+  retryVideoImport: (jobId, payload = { replaceExisting: true }) =>
+    req(`/video-imports/${jobId}/retry`, { method: 'POST', body: payload }),
+  cancelVideoImport: (jobId) => req(`/video-imports/${jobId}/cancel`, { method: 'POST', body: {} }),
   uploadLessonOfflineMp4: (lessonId, { file, qualityLabel = '720p', targetHeight = '', onProgress = null }) =>
     new Promise((resolve, reject) => {
       const token = getAdminToken();

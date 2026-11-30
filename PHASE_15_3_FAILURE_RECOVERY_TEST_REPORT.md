@@ -1,0 +1,31 @@
+# PHASE 15.3 — FAILURE, RECOVERY & INTEGRATION TEST REPORT
+
+**Execution Scope:** Local Windows workstation (`branch=staging`, `HEAD=825681c76ecea20d1a142a564ec1a08db789f4af`) running real Express HTTP sockets, real Node.js `http`/`fs` stream piping, real Python `ThreadingHTTPServer`/`http.client` streaming, real FFmpeg/FFprobe muxing & container verification, `PGlite` PostgreSQL migrations (`001`–`011`), and live `yt-dlp` Facebook video ingestion.  
+**Remote Staging / Docker Container Execution:** **`NOT TESTED`** (awaiting Phase 15.4 deployment authorization & Docker host).
+
+---
+
+## 1. Test Command Runs Executed After Final Edit
+
+| Suite / Tool | Exact Command | Observed Output | Status |
+| :--- | :--- | :--- | :---: |
+| **Frenzine Python Worker** | `python -m unittest tests\test_worker.py -v` ([test_worker.py](file:///d:/Downloads/Android%20apk%20file/frenzine%20downly/frenzine%20downly/tests/test_worker.py)) | `Ran 9 tests in 7.577s — OK` (`test_01`..`test_09` all `ok`) | **PASS** |
+| **Backend Syntax Lint** | `npm run lint:syntax` ([package.json](file:///d:/Downloads/Android%20apk%20file/backend/package.json)) | `node --check src/server.js && node --check src/app.js` exit `0` | **PASS** |
+| **Backend Full Vitest Suite** | `npx vitest run --fileParallelism=false` ([tests/](file:///d:/Downloads/Android%20apk%20file/backend/tests)) | `Test Files 16 passed (16)` / **`Tests 49 passed (49)`** in `100.20s` (incl. live `https://fb.watch/LaaiZTzoVs/` E2E, `200`-student concurrency benchmark, `105 MB` upload resume, PGlite `001`–`011`, and all `phase15_3` transfer & recovery tests) | **PASS** |
+| **Frontend & Admin Portal** | Verified earlier in Phase 15.2 (zero files modified in `frontend/` or `admin-portal/` during Phase 15.3) | Admin Portal Vite build (`352.68 kB`, `17.05s`) passed; Frontend `9/10` sequential files passed + `phase13_admin_video_import_ui.test.jsx` passed `2/2` (`1589ms`) standalone | **PASS** *(unchanged in Phase 15.3)* |
+| **Docker Build & Containers** | `where.exe docker`; `Test-Path 'C:\Program Files\Docker\Docker\Docker Desktop.exe'` | `where.exe` not found; `False` | **`NOT TESTED`** |
+
+---
+
+## 2. Section 6 Failure & Recovery Scenario Verification Matrix (A–H)
+
+| Scenario | Scenario Description | Test Location | Observed Result & Verified Guarantees | Status |
+| :-: | :--- | :--- | :--- | :---: |
+| **A** | Worker downloads valid MP4 (`240p` muxed) but Backend is unreachable | `test_08_option1_push_upload_backend_unavailable_preserves_temp_and_retry_succeeds` ([test_worker.py](file:///d:/Downloads/Android%20apk%20file/frenzine%20downly/frenzine%20downly/tests/test_worker.py#L222-L318)) | Worker gets `BACKEND_UNAVAILABLE`, does **not** mark job `ready`, **preserves** validated temporary MP4 intact on worker disk; subsequent `retry_upload()` streams preserved bytes (`X-Internal-Secret`, `X-Content-SHA256`) to Backend `201` -> marks `ready` (`uploaded_to_backend=True`) and deletes worker `job_dir` **strictly after confirmed `201`**. | **PASS** |
+| **B** | Streamed upload is interrupted at ~50% (`socket.destroy()`) | `phase15_3_internal_transfer_recovery.test.js` ([line 441-458](file:///d:/Downloads/Android%20apk%20file/backend/tests/phase15_3_internal_transfer_recovery.test.js#L441-L458)) | Aborted stream fails cleanly; `lesson_video_assets` remains empty (`0` rows), `offline_videos/` empty (`0` files), `tmp_jobs/` `.part` file cleaned completely (`0` leftovers); retry succeeds with `201`. | **PASS** |
+| **C** | Backend receives duplicate upload for same ready job | `phase15_3_internal_transfer_recovery.test.js` ([line 502-515](file:///d:/Downloads/Android%20apk%20file/backend/tests/phase15_3_internal_transfer_recovery.test.js#L502-L515)) | Returns **`HTTP 200`** (`idempotent: true, alreadyRegistered: true`); single asset row & single file preserved without duplication. | **PASS** |
+| **D** | SHA-256 checksum mismatch (`X-Content-SHA256` != stream bytes) | `phase15_3_internal_transfer_recovery.test.js` ([line 460-476](file:///d:/Downloads/Android%20apk%20file/backend/tests/phase15_3_internal_transfer_recovery.test.js#L460-L476)) & `test_09` ([test_worker.py](file:///d:/Downloads/Android%20apk%20file/frenzine%20downly/frenzine%20downly/tests/test_worker.py#L320-L387)) | Backend returns **`HTTP 422 CHECKSUM_MISMATCH`** and deletes incomplete data; Frenzine cleans rejected `job_dir`; zero broken assets created. | **PASS** |
+| **E** | Insufficient disk space on Backend persistent volume | `phase15_3_internal_transfer_recovery.test.js` ([line 555-586](file:///d:/Downloads/Android%20apk%20file/backend/tests/phase15_3_internal_transfer_recovery.test.js#L555-L586)) | `assertAvailableDiskSpace()` rejects upload with **`HTTP 507 INSUFFICIENT_DISK_SPACE`**, preserves existing `existing_preserved.mp4`, registers zero assets, leaves zero temp leftovers. | **PASS** |
+| **F** | Backend restarts mid-upload (`status: importing`) | `phase15_3_internal_transfer_recovery.test.js` ([line 589-609](file:///d:/Downloads/Android%20apk%20file/backend/tests/phase15_3_internal_transfer_recovery.test.js#L589-L609)) | `reconcileStaleActiveJobs()` marks orphaned active row `failed` (`INTERRUPTED_BY_RESTART`); preserves existing committed MP4s; zero partial assets registered. | **PASS** |
+| **G** | Frenzine restarts / orphaned temp cleanup | `test_06_worker_cancellation_and_stale_cleanup` ([test_worker.py](file:///d:/Downloads/Android%20apk%20file/frenzine%20downly/frenzine%20downly/tests/test_worker.py#L168-L190)) & `phase13` (`line 742-814`) | `prune_stale()` sweeps orphaned temp directories past TTL; backend detects `404 JOB_NOT_FOUND` -> transitions job to `WORKER_RESTARTED_OR_LOST` for safe admin Retry. | **PASS** |
+| **H** | Invalid internal secret, student/admin JWT, path override, MIME, lesson mismatch | `phase15_3_internal_transfer_recovery.test.js` ([line 320-416](file:///d:/Downloads/Android%20apk%20file/backend/tests/phase15_3_internal_transfer_recovery.test.js#L320-L416)) | Unauthenticated / wrong secret / student JWT / admin JWT -> **`401 INTERNAL_UNAUTHORIZED`**; `X-Destination-Path` -> **`400 PATH_OVERRIDE_FORBIDDEN`**; `text/plain` -> **`415 UNSUPPORTED_MEDIA_TYPE`**; lesson mismatch -> **`403 LESSON_MISMATCH`**; zero disk writes. | **PASS** |

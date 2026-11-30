@@ -7,6 +7,7 @@ import { StudentsPage } from './pages/StudentsPage.jsx';
 import { AcademicManagementPage } from './pages/AcademicManagementPage.jsx';
 import { LessonsPage } from './pages/LessonsPage.jsx';
 import { VideoLibraryPage } from './pages/VideoLibraryPage.jsx';
+import { VideoImportPage } from './pages/VideoImportPage.jsx';
 import { ResourcesPage } from './pages/ResourcesPage.jsx';
 import { QuestionBankPage } from './pages/QuestionBankPage.jsx';
 import { VideoQuizStudioPage } from './pages/VideoQuizStudioPage.jsx';
@@ -46,6 +47,7 @@ export default function App() {
           <Route path="/academic" element={<Protected><AcademicManagementPage /></Protected>} />
           <Route path="/lessons" element={<Protected><LessonsPage /></Protected>} />
           <Route path="/videos" element={<Protected><VideoLibraryPage /></Protected>} />
+          <Route path="/video-import" element={<Protected><VideoImportPage /></Protected>} />
           <Route path="/resources" element={<Protected><ResourcesPage /></Protected>} />
           <Route path="/video-quizzes" element={<Protected><VideoQuizStudioPage /></Protected>} />
           <Route path="/questions" element={<Protected><QuestionBankPage /></Protected>} />

@@ -21,6 +21,7 @@ import {
   GraduationCap,
   Menu,
   X,
+  DownloadCloud,
 } from 'lucide-react';
 import { useAdminAuth } from '../context/AdminAuthContext.jsx';
 
@@ -43,6 +44,7 @@ const NAV_GROUPS = [
     items: [
       { to: '/lessons', label: 'Lessons & Publishing', icon: BookOpen, perm: 'content:read' },
       { to: '/videos', label: 'Video Library (PikPak)', icon: Video, perm: ['videos:manage', 'content:read'] },
+      { to: '/video-import', label: 'Import Video from URL', icon: DownloadCloud, perm: 'videos:manage' },
       { to: '/resources', label: 'Study Materials & PDFs', icon: FileText, perm: ['resources:manage', 'content:read'] },
     ],
   },

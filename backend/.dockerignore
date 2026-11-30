@@ -1,0 +1,12 @@
+node_modules/
+tests/
+storage/
+uploads/
+tmp/
+.tmp/
+coverage/
+.env
+.env.*
+*.log
+*.mp4
+*.part

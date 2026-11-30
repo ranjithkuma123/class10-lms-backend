@@ -191,15 +191,104 @@ export class FfmpegProcessor {
         { timeout: 20_000, windowsHide: true }
       );
       const parsed = JSON.parse(stdout || '{}');
-      const videoStream = (parsed.streams || []).find((s) => s.codec_type === 'video') || {};
-      const durationSeconds = Math.max(0, Math.round(Number(parsed.format?.duration || videoStream.duration || 0)));
-      const height = Number(videoStream.height || 0);
-      const width = Number(videoStream.width || 0);
+      const fmtName = String(parsed.format?.format_name || '').toLowerCase();
+      const streams = parsed.streams || [];
+      const videoStream = streams.find((s) => s.codec_type === 'video') || null;
+      const audioStream = streams.find((s) => s.codec_type === 'audio') || null;
+      const durationExact = Number(parsed.format?.duration || videoStream?.duration || 0);
+      const durationSeconds = Math.max(0, Math.round(durationExact));
+      const height = Number(videoStream?.height || 0);
+      const width = Number(videoStream?.width || 0);
       const qualityLabel = height > 0 ? `${height}p` : null;
-      return { probed: true, durationSeconds, width, height, qualityLabel };
+      return {
+        probed: true,
+        formatName: fmtName,
+        hasVideo: Boolean(videoStream && width > 0 && height > 0),
+        hasAudio: Boolean(audioStream),
+        videoCodec: videoStream?.codec_name || '',
+        audioCodec: audioStream?.codec_name || '',
+        durationExact: Number.isFinite(durationExact) ? Number(durationExact.toFixed(3)) : 0,
+        durationSeconds,
+        width,
+        height,
+        resolution: width > 0 && height > 0 ? `${width}x${height}` : '',
+        qualityLabel,
+      };
     } catch {
-      return { probed: false, durationSeconds: 0, width: 0, height: 0, qualityLabel: null };
+      return {
+        probed: false,
+        formatName: '',
+        hasVideo: false,
+        hasAudio: false,
+        videoCodec: '',
+        audioCodec: '',
+        durationExact: 0,
+        durationSeconds: 0,
+        width: 0,
+        height: 0,
+        resolution: '',
+        qualityLabel: null,
+      };
     }
+  }
+
+  /**
+   * Strict MP4 validation for URL-imported video files before committing to persistent storage.
+   * Rejects non-MP4 headers, corrupted containers, missing video/audio streams, zero duration, or oversize payloads.
+   */
+  async validateImportedMp4Strict({ filePath, maxBytes = 512 * 1024 * 1024 }) {
+    let stat;
+    try {
+      stat = await fs.promises.stat(filePath);
+    } catch {
+      throw new AppError('Imported MP4 file is missing from temporary storage.', 422, 'INVALID_MP4_FILE');
+    }
+
+    if (!stat.isFile() || stat.size < 64) {
+      throw new AppError('Imported MP4 file is empty or truncated.', 422, 'CORRUPTED_MP4_FILE');
+    }
+    if (stat.size > maxBytes) {
+      throw new AppError(`Imported MP4 exceeds max size of ${Math.round(maxBytes / (1024 * 1024))} MB.`, 413, 'PAYLOAD_TOO_LARGE');
+    }
+
+    const validHeader = await validateMp4FileHeader(filePath);
+    if (!validHeader) {
+      throw new AppError('Imported file failed MP4 ftyp signature verification.', 422, 'INVALID_MP4_FILE');
+    }
+
+    const ffprobeInstalled = await this.isFfprobeAvailable();
+    if (!ffprobeInstalled) {
+      throw new AppError('FFprobe binary is required to validate imported MP4 streams.', 500, 'FFPROBE_UNAVAILABLE');
+    }
+
+    const probe = await this.probeVideo(filePath);
+    if (!probe.probed || (!probe.formatName.includes('mp4') && !probe.formatName.includes('mov'))) {
+      throw new AppError('Imported file failed FFprobe MP4 container validation.', 422, 'CORRUPTED_MP4_FILE');
+    }
+    if (!probe.hasVideo) {
+      throw new AppError('Imported MP4 is missing a valid video stream.', 422, 'MISSING_VIDEO_STREAM');
+    }
+    if (!probe.hasAudio) {
+      throw new AppError('Imported MP4 is missing a valid audio stream.', 422, 'MISSING_AUDIO_STREAM');
+    }
+    if (!probe.durationExact || probe.durationExact <= 0) {
+      throw new AppError('Imported MP4 has invalid or zero duration.', 422, 'INVALID_DURATION');
+    }
+
+    const { sha256Checksum, fileSizeBytes } = await computeFileSha256AndSize(filePath);
+    return {
+      mimeType: 'video/mp4',
+      fileSizeBytes,
+      durationExact: probe.durationExact,
+      durationSeconds: probe.durationSeconds,
+      width: probe.width,
+      height: probe.height,
+      resolution: probe.resolution,
+      qualityLabel: probe.qualityLabel || '720p',
+      videoCodec: probe.videoCodec,
+      audioCodec: probe.audioCodec,
+      sha256Checksum,
+    };
   }
 
   /**

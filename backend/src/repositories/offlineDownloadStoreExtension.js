@@ -187,11 +187,85 @@ function attachSupabaseOfflineMethods(store) {
       .neq('download_status', 'deleted');
     throwIfErr(error, 'updateStudentDownloadPositionByLesson');
   };
+
+  // ---- Video Import Jobs ----
+  store.createVideoImportJob = async (job) => {
+    const { data, error } = await db
+      .from('video_import_jobs')
+      .insert(job)
+      .select('*')
+      .single();
+    throwIfErr(error, 'createVideoImportJob');
+    return data;
+  };
+
+  store.getVideoImportJobById = async (jobId) => {
+    const { data, error } = await db
+      .from('video_import_jobs')
+      .select('*')
+      .eq('id', jobId)
+      .maybeSingle();
+    throwIfErr(error, 'getVideoImportJobById');
+    return data;
+  };
+
+  store.findActiveVideoImportJob = async ({ lessonId, normalizedUrl }) => {
+    const { data, error } = await db
+      .from('video_import_jobs')
+      .select('*')
+      .eq('lesson_id', lessonId)
+      .eq('normalized_url', normalizedUrl)
+      .in('status', ['pending', 'queued', 'extracting', 'downloading', 'validating', 'importing'])
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    throwIfErr(error, 'findActiveVideoImportJob');
+    return data;
+  };
+
+  store.findReadyVideoImportJob = async ({ lessonId, normalizedUrl }) => {
+    const { data, error } = await db
+      .from('video_import_jobs')
+      .select('*')
+      .eq('lesson_id', lessonId)
+      .eq('normalized_url', normalizedUrl)
+      .eq('status', 'ready')
+      .order('completed_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    throwIfErr(error, 'findReadyVideoImportJob');
+    return data;
+  };
+
+  store.listVideoImportJobs = async ({ lessonId = null, status = null, limit = 50 } = {}) => {
+    let query = db
+      .from('video_import_jobs')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(Math.max(1, Math.min(Number(limit) || 50, 200)));
+    if (lessonId) query = query.eq('lesson_id', lessonId);
+    if (status) query = query.eq('status', status);
+    const { data, error } = await query;
+    throwIfErr(error, 'listVideoImportJobs');
+    return data || [];
+  };
+
+  store.updateVideoImportJob = async (jobId, patch) => {
+    const { data, error } = await db
+      .from('video_import_jobs')
+      .update({ ...patch, updated_at: new Date().toISOString() })
+      .eq('id', jobId)
+      .select('*')
+      .single();
+    throwIfErr(error, 'updateVideoImportJob');
+    return data;
+  };
 }
 
 function attachInMemoryOfflineMethods(store) {
   store.lessonVideoAssets = store.lessonVideoAssets || new Map();
   store.studentVideoDownloads = store.studentVideoDownloads || new Map();
+  store.videoImportJobs = store.videoImportJobs || new Map();
 
   // ---- Lesson Video Assets ----
   store.listLessonVideoAssets = async (lessonId, { onlyReady = true } = {}) => {
@@ -335,6 +409,81 @@ function attachInMemoryOfflineMethods(store) {
         rec.updated_at = now;
       }
     }
+  };
+
+  // ---- Video Import Jobs ----
+  const activeStatuses = new Set(['pending', 'queued', 'extracting', 'downloading', 'validating', 'importing']);
+
+  store.createVideoImportJob = async (job) => {
+    const now = new Date().toISOString();
+    const created = {
+      id: job.id || crypto.randomUUID(),
+      source_type: 'facebook',
+      quality_label: '720p',
+      status: 'pending',
+      progress_percent: 0,
+      processing_stage: 'Pending',
+      requested_by: null,
+      worker_job_id: null,
+      video_asset_id: null,
+      error_code: null,
+      error_message: null,
+      file_size_bytes: null,
+      duration_seconds: null,
+      resolution: null,
+      sha256: null,
+      retry_count: 0,
+      idempotency_key: null,
+      completed_at: null,
+      created_at: now,
+      updated_at: now,
+      ...job,
+    };
+    store.videoImportJobs.set(created.id, created);
+    return { ...created };
+  };
+
+  store.getVideoImportJobById = async (jobId) => {
+    const rec = store.videoImportJobs.get(jobId);
+    return rec ? { ...rec } : null;
+  };
+
+  store.findActiveVideoImportJob = async ({ lessonId, normalizedUrl }) => {
+    const matches = [...store.videoImportJobs.values()]
+      .filter((j) => j.lesson_id === lessonId && j.normalized_url === normalizedUrl && activeStatuses.has(j.status))
+      .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+    return matches[0] ? { ...matches[0] } : null;
+  };
+
+  store.findReadyVideoImportJob = async ({ lessonId, normalizedUrl }) => {
+    const matches = [...store.videoImportJobs.values()]
+      .filter((j) => j.lesson_id === lessonId && j.normalized_url === normalizedUrl && j.status === 'ready')
+      .sort((a, b) => new Date(b.completed_at || b.updated_at) - new Date(a.completed_at || a.updated_at));
+    return matches[0] ? { ...matches[0] } : null;
+  };
+
+  store.listVideoImportJobs = async ({ lessonId = null, status = null, limit = 50 } = {}) => {
+    return [...store.videoImportJobs.values()]
+      .filter((j) => {
+        if (lessonId && j.lesson_id !== lessonId) return false;
+        if (status && j.status !== status) return false;
+        return true;
+      })
+      .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+      .slice(0, Math.max(1, Math.min(Number(limit) || 50, 200)))
+      .map((j) => ({ ...j }));
+  };
+
+  store.updateVideoImportJob = async (jobId, patch) => {
+    const existing = store.videoImportJobs.get(jobId);
+    if (!existing) return null;
+    const updated = {
+      ...existing,
+      ...patch,
+      updated_at: new Date().toISOString(),
+    };
+    store.videoImportJobs.set(jobId, updated);
+    return { ...updated };
   };
 }
 

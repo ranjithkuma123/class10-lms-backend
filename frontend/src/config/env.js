@@ -1,4 +1,4 @@
-const DEFAULT_PROD_API_BASE_URL = 'https://api.class10lms.in/api/v1';
+const DEFAULT_PROD_API_BASE_URL = 'https://class10-lms-backend.onrender.com/api/v1';
 
 function isLoopback(url) {
   return /^(https?:\/\/)?(localhost|127\.0\.0\.1|10\.0\.2\.2)(:\d+)?/i.test(url);

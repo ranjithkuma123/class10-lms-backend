@@ -1,0 +1,186 @@
+# ==============================================================================
+# Class 10 LMS Staging Blueprint (Option 1: Separate Web API + Private Worker)
+# Project: class10-lms-staging | Supabase Ref: ycaouelfbmxxooaoytxt (ap-northeast-2)
+# IMPORTANT: autoDeployTrigger is OFF on all services. Production resources untouched.
+# NEVER put real secrets here; all secrets use sync: false.
+# Unidirectional fromService breaks Render circular-dependency DAG error cleanly:
+# - Backend resolves Frenzine Private Service via fromService(hostport)
+# - Frenzine targets Backend via Render internal DNS http://class10-lms-staging-api:10000
+# - Backend owns persistent disk exclusively; Frenzine has zero disk mount dependency.
+# ==============================================================================
+
+services:
+  # ----------------------------------------------------------------------------
+  # 1. LMS Backend API + Persistent Disk (Public HTTPS at staging-api.class10lms.in)
+  # ----------------------------------------------------------------------------
+  - type: web
+    name: class10-lms-staging-api
+    runtime: docker
+    dockerfilePath: backend/Dockerfile
+    dockerContext: backend
+    branch: staging
+    region: singapore
+    plan: starter
+    autoDeployTrigger: off
+    healthCheckPath: /health
+    disk:
+      name: class10lms-staging-disk
+      mountPath: /var/data/class10lms
+      sizeGB: 10
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "10000"
+      - key: TRUST_PROXY
+        value: "1"
+      - key: PUBLIC_API_BASE_URL
+        value: https://staging-api.class10lms.in
+      - key: BACKEND_INTERNAL_URL
+        value: http://class10-lms-staging-api:10000
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: SUPABASE_URL
+        value: https://ycaouelfbmxxooaoytxt.supabase.co
+      - key: SUPABASE_ANON_KEY
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: JWT_ACCESS_SECRET
+        sync: false
+      - key: JWT_REFRESH_SECRET
+        sync: false
+      - key: DEVICE_HASH_SECRET
+        sync: false
+      - key: JWT_ACCESS_TTL
+        value: 15m
+      - key: JWT_REFRESH_TTL_DAYS
+        value: "7"
+      - key: SUBSCRIPTION_PLAN_CODE
+        value: CLASS10_ANNUAL_799
+      - key: MAX_DEVICES_PER_STUDENT
+        value: "1"
+      - key: CONCURRENT_SESSION_WINDOW_MINUTES
+        value: "10"
+      - key: RAZORPAY_MODE
+        value: test
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false
+      - key: VIDEO_STORAGE_PROVIDER
+        value: none
+      - key: OFFLINE_VIDEO_STORAGE_PROVIDER
+        value: persistent_disk
+      - key: VIDEO_STORAGE_ROOT
+        value: /var/data/class10lms
+      - key: OFFLINE_VIDEO_STORAGE_DIR
+        value: /var/data/class10lms/offline_videos
+      - key: OFFLINE_VIDEO_TEMP_DIR
+        value: /var/data/class10lms/tmp_jobs
+      - key: RESOURCES_UPLOAD_DIR
+        value: /var/data/class10lms/resources
+      - key: OFFLINE_DISK_MIN_FREE_BYTES
+        value: "536870912"
+      - key: OFFLINE_DOWNLOAD_TOKEN_TTL_SECONDS
+        value: "1800"
+      - key: OFFLINE_LEASE_DAYS
+        value: "7"
+      - key: OFFLINE_MAX_UPLOAD_MB
+        value: "1024"
+      - key: OFFLINE_RETENTION_POLICY
+        value: wipe_on_logout
+      - key: FFMPEG_PATH
+        value: /usr/bin/ffmpeg
+      - key: FFPROBE_PATH
+        value: /usr/bin/ffprobe
+      - key: FRENZINE_WORKER_HOSTPORT
+        fromService:
+          type: pserv
+          name: class10-lms-frenzine-staging
+          property: hostport
+      - key: FRENZINE_INTERNAL_SECRET
+        sync: false
+      - key: FRENZINE_ALLOWED_DOMAINS
+        value: facebook.com,fb.watch,fb.com
+      - key: FRENZINE_MAX_IMPORT_MB
+        value: "256"
+      - key: FRENZINE_MAX_DURATION_SECONDS
+        value: "7200"
+      - key: FRENZINE_JOB_TIMEOUT_SECONDS
+        value: "600"
+      - key: FRENZINE_MAX_CONCURRENT_JOBS
+        value: "1"
+      - key: GOOGLE_PLAY_PACKAGE_NAME
+        value: in.class10lms.ssc
+      - key: INTEGRITY_DISTRIBUTION_MODE
+        value: sideload
+      - key: INTEGRITY_ENFORCEMENT_MODE
+        value: monitor
+
+  # ----------------------------------------------------------------------------
+  # 2. Frenzine Downly Worker (PRIVATE SERVICE ONLY — zero public internet URL)
+  # ----------------------------------------------------------------------------
+  - type: pserv
+    name: class10-lms-frenzine-staging
+    runtime: docker
+    dockerfilePath: frenzine downly/frenzine downly/Dockerfile
+    dockerContext: frenzine downly/frenzine downly
+    branch: staging
+    region: singapore
+    plan: starter
+    autoDeployTrigger: off
+    envVars:
+      - key: FRENZINE_DISABLE_PUBLIC_UI
+        value: "true"
+      - key: FRENZINE_HOST
+        value: 0.0.0.0
+      - key: FRENZINE_PORT
+        value: "5000"
+      - key: PORT
+        value: "5000"
+      - key: FRENZINE_DATA_DIR
+        value: /tmp/frenzine
+      - key: FRENZINE_WORKER_TEMP_DIR
+        value: /tmp/frenzine/worker_tmp
+      - key: FRENZINE_MAX_TEMP_MB
+        value: "1024"
+      - key: BACKEND_INTERNAL_URL
+        value: http://class10-lms-staging-api:10000
+      - key: FRENZINE_INTERNAL_SECRET
+        sync: false
+      - key: FRENZINE_ALLOWED_DOMAINS
+        value: facebook.com,fb.watch,fb.com
+      - key: FRENZINE_MAX_IMPORT_MB
+        value: "256"
+      - key: FRENZINE_MAX_DURATION_SECONDS
+        value: "7200"
+      - key: FRENZINE_JOB_TIMEOUT_SECONDS
+        value: "600"
+      - key: FRENZINE_MAX_CONCURRENT_JOBS
+        value: "1"
+      - key: FFMPEG_PATH
+        value: /usr/bin/ffmpeg
+      - key: FFPROBE_PATH
+        value: /usr/bin/ffprobe
+
+  # ----------------------------------------------------------------------------
+  # 3. Admin Portal Static Site (Staging UI Only — zero secrets)
+  # ----------------------------------------------------------------------------
+  - type: web
+    name: class10-lms-admin-staging
+    runtime: static
+    rootDir: admin-portal
+    branch: staging
+    autoDeployTrigger: off
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: VITE_API_BASE_URL
+        value: https://staging-api.class10lms.in/api/v1/admin
