@@ -18,7 +18,7 @@ services:
     runtime: docker
     dockerfilePath: backend/Dockerfile
     dockerContext: backend
-    branch: staging
+    branch: main
     region: singapore
     plan: starter
     autoDeployTrigger: off
@@ -128,7 +128,7 @@ services:
     runtime: docker
     dockerfilePath: frenzine downly/frenzine downly/Dockerfile
     dockerContext: frenzine downly/frenzine downly
-    branch: staging
+    branch: main
     region: singapore
     plan: starter
     autoDeployTrigger: off
@@ -173,7 +173,7 @@ services:
     name: class10-lms-admin-staging
     runtime: static
     rootDir: admin-portal
-    branch: staging
+    branch: main
     autoDeployTrigger: off
     buildCommand: npm ci && npm run build
     staticPublishPath: dist
