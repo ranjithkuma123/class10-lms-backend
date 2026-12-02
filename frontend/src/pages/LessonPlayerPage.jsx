@@ -25,7 +25,6 @@ import {
   LessonPyqPanel,
   QuickRevisionPanel,
 } from '../components/learning/LessonLearningTabs.jsx';
-import { LMSVideoPlayer } from '../components/video/LMSVideoPlayer.jsx';
 import { LessonDetailsScreen } from '../components/offline/LessonDetailsScreen.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useNetwork } from '../context/NetworkContext.jsx';
@@ -62,8 +61,6 @@ export function LessonPlayerPage() {
     : 'video';
 
   const [lessonDetails, setLessonDetails] = useState(null);
-  const [onlineAuthData, setOnlineAuthData] = useState(null);
-  const [showOnlinePlayer, setShowOnlinePlayer] = useState(false);
   const [videoQuizzes, setVideoQuizzes] = useState([]);
   const [activeGameQuizId, setActiveGameQuizId] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -134,8 +131,6 @@ export function LessonPlayerPage() {
     setLoading(true);
     setError(null);
     setAccessDeniedCode(null);
-    setShowOnlinePlayer(false);
-    setOnlineAuthData(null);
     setProgressNotice(null);
     setTabState({
       notes: { loaded: false, loading: false, error: null, items: [] },
@@ -243,28 +238,6 @@ export function LessonPlayerPage() {
     }
   };
 
-  const handleRequestOnlineStream = useCallback(async () => {
-    setError(null);
-    try {
-      const data = await lmsApi.authorizePlayback(lessonId);
-      setOnlineAuthData(data);
-      setShowOnlinePlayer(true);
-    } catch (err) {
-      if (
-        [
-          'SUBSCRIPTION_REQUIRED',
-          'SUBSCRIPTION_EXPIRED',
-          'SUBSCRIPTION_UNPAID',
-          'SUBSCRIPTION_REVOKED',
-          'PAYMENT_UNVERIFIED',
-        ].includes(err.code)
-      ) {
-        setAccessDeniedCode(err.code);
-      }
-      setError(err.message);
-    }
-  }, [lessonId]);
-
   const handleProgressSync = useCallback(
     async ({ positionSeconds, durationSeconds, markCompleted }) => {
       setProgressNotice(null);
@@ -294,9 +267,9 @@ export function LessonPlayerPage() {
   );
 
   const lessonMeta = lessonDetails?.lesson || {};
-  const lessonTitle = onlineAuthData?.lesson?.title || lessonMeta.title || 'Lesson Player';
-  const lessonDescription = onlineAuthData?.lesson?.description || lessonMeta.description || '';
-  const lessonDuration = onlineAuthData?.lesson?.durationSeconds || lessonMeta.durationSeconds || 0;
+  const lessonTitle = lessonMeta.title || 'Lesson Player';
+  const lessonDescription = lessonMeta.description || '';
+  const lessonDuration = lessonMeta.durationSeconds || 0;
   const durationLabel = formatMinutesLabel(lessonDuration);
   const notesText = tabState.notes.items
     .map((n) => `${n.title}\n${n.contentMarkdown || ''}`)
@@ -357,37 +330,15 @@ export function LessonPlayerPage() {
 
       {!loading && !error && lessonDetails && (
         <div className="lesson-player-shell">
-          {/* Authorized Video Player (Media3 Offline / Signed Online Stream / YouTube IFrame) */}
-          {showOnlinePlayer && onlineAuthData ? (
-            <LMSVideoPlayer
-              lessonId={lessonId}
-              provider={onlineAuthData.provider}
-              videoId={onlineAuthData.playback.youtubeVideoId}
-              streamUrl={onlineAuthData.playback.streamUrl}
-              lessonTitle={onlineAuthData.lesson.title}
-              lessonDescription={onlineAuthData.lesson.description}
-              notesText={notesText}
-              isCompleted={completed}
-              hideHeader
-              resumeSeconds={onlineAuthData.playback.resumePositionSeconds}
-              watermark={onlineAuthData.watermark}
-              videoSecurity={onlineAuthData.videoSecurity}
-              previousLesson={onlineAuthData.navigation.previousLesson}
-              nextLesson={onlineAuthData.navigation.nextLesson}
-              onSelectLesson={(targetId) => navigate(`/lessons/${targetId}`)}
-              onProgressSave={handleProgressSync}
-            />
-          ) : (
-            <LessonDetailsScreen
-              studentId={studentId}
-              lessonDetails={lessonDetails}
-              isOnline={isOnline}
-              notesText={notesText}
-              onUpgrade={() => navigate('/subscription')}
-              onProgressSync={handleProgressSync}
-              onRequestOnlineStream={handleRequestOnlineStream}
-            />
-          )}
+          {/* Lessons are played only from a verified download in private device storage */}
+          <LessonDetailsScreen
+            studentId={studentId}
+            lessonDetails={lessonDetails}
+            isOnline={isOnline}
+            notesText={notesText}
+            onUpgrade={() => navigate('/subscription')}
+            onProgressSync={handleProgressSync}
+          />
 
           {/* Lesson Metadata Summary Bar */}
           <div className="lesson-meta-strip">
@@ -445,7 +396,7 @@ export function LessonPlayerPage() {
                   </h3>
                   <p style={{ margin: 0, fontSize: '0.9rem', color: 'var(--text-muted)', lineHeight: 1.55 }}>
                     {lessonDescription ||
-                      'Watch this Class 10 SSC lesson online or download it privately to study offline inside our encrypted Media3 player.'}
+                      'Download this Class 10 SSC lesson to this device to watch it in the app. Online video playback is not available.'}
                   </p>
 
                   {lessonMeta.learningObjectives && (

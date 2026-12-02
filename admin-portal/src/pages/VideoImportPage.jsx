@@ -295,6 +295,7 @@ export function VideoImportPage() {
     const stage = String(activeJob.processingStage || '');
     const exact = IMPORT_STAGES.findIndex((s) => s.toLowerCase() === stage.toLowerCase());
     if (exact >= 0) return exact;
+    if (activeJob.status === 'failed' || activeJob.status === 'cancelled') return -1;
     if (activeJob.status === 'ready') return IMPORT_STAGES.length - 1;
     if (activeJob.status === 'importing') return 5;
     if (activeJob.status === 'validating') return 4;
@@ -498,6 +499,23 @@ export function VideoImportPage() {
                   />
                 </div>
               </div>
+
+              {activeJob.status === 'failed' && activeJob.errorMessage && (
+                <div
+                  role="alert"
+                  data-testid="import-status-error"
+                  className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs text-red-700 flex items-start gap-2"
+                >
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    <div className="font-bold">Import failed</div>
+                    <p>{activeJob.errorMessage}</p>
+                    {activeJob.errorCode === 'AUTH_REQUIRED' && (
+                      <p>Use a public video link that opens without signing in. The importer cannot bypass Facebook login.</p>
+                    )}
+                  </div>
+                </div>
+              )}
 
               <div className="space-y-1.5">
                 {IMPORT_STAGES.map((stageLabel, idx) => {

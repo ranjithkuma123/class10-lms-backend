@@ -60,6 +60,7 @@ export function InAppVideoPlayer({
   const videoRef = useRef(null);
   const launchedNativeRef = useRef(false);
   const resumeAppliedRef = useRef(false);
+  const onMissingFileRef = useRef(onMissingFile);
 
   const [blobUrl, setBlobUrl] = useState('');
   const [nativeActive, setNativeActive] = useState(false);
@@ -71,6 +72,10 @@ export function InAppVideoPlayer({
   const [volume, setVolume] = useState(1);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [playerError, setPlayerError] = useState('');
+
+  useEffect(() => {
+    onMissingFileRef.current = onMissingFile;
+  }, [onMissingFile]);
 
   const persistProgress = useCallback(
     async (posSec, durSec, markCompleted = false) => {
@@ -163,11 +168,14 @@ export function InAppVideoPlayer({
   ]);
 
   useEffect(() => {
+    if (!nativeAndroid || launchedNativeRef.current) return undefined;
+    launchedNativeRef.current = true;
+    launchNativeOfflinePlayer();
+    return undefined;
+  }, [nativeAndroid, launchNativeOfflinePlayer]);
+
+  useEffect(() => {
     if (nativeAndroid) {
-      if (!launchedNativeRef.current) {
-        launchedNativeRef.current = true;
-        launchNativeOfflinePlayer();
-      }
       return undefined;
     }
 
@@ -175,7 +183,7 @@ export function InAppVideoPlayer({
     const blob = offlineDownloadService.getWebVerifiedBlob({ studentId, lessonId });
     if (!blob) {
       setPlayerError('Downloaded offline video file is missing. Please download it again.');
-      onMissingFile?.();
+      onMissingFileRef.current?.();
       return undefined;
     }
 
@@ -187,7 +195,7 @@ export function InAppVideoPlayer({
         URL.revokeObjectURL(objectUrl);
       }
     };
-  }, [nativeAndroid, studentId, lessonId, launchNativeOfflinePlayer, onMissingFile]);
+  }, [nativeAndroid, studentId, lessonId]);
 
   const togglePlayPause = () => {
     const v = videoRef.current;

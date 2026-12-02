@@ -372,6 +372,26 @@ describe('Phase 13 — Admin Video URL Import (Facebook -> Frenzine Downly -> Pr
       'libx264',
       videoOnlyMp4,
     ]);
+    const incompatibleCodecMp4 = path.join(tempRoot, 'incompatible_codec.mp4');
+    await execFileAsync(ff.ffmpeg, [
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'color=c=red:s=320x240:d=1',
+      '-f',
+      'lavfi',
+      '-i',
+      'sine=frequency=440:sample_rate=48000:duration=1',
+      '-filter:a',
+      'volume=0.1',
+      '-shortest',
+      '-c:v',
+      'mpeg4',
+      '-c:a',
+      'aac',
+      incompatibleCodecMp4,
+    ]);
 
     let mode = 'worker_auth_fail';
     const mockWorker = {
@@ -420,6 +440,10 @@ describe('Phase 13 — Admin Video URL Import (Facebook -> Frenzine Downly -> Pr
         if (mode === 'missing_audio') {
           fs.copyFileSync(videoOnlyMp4, destPath);
           return { bytesReceived: fs.statSync(videoOnlyMp4).size, workerSha256: '' };
+        }
+        if (mode === 'incompatible_codec') {
+          fs.copyFileSync(incompatibleCodecMp4, destPath);
+          return { bytesReceived: fs.statSync(incompatibleCodecMp4).size, workerSha256: '' };
         }
         throw new Error(`Unexpected mode: ${mode}`);
       },
@@ -499,7 +523,53 @@ describe('Phase 13 — Admin Video URL Import (Facebook -> Frenzine Downly -> Pr
     expect(jobNoAudio.errorCode).toBe('MISSING_AUDIO_STREAM');
     expect(fs.readdirSync(tempJobsDir)).toHaveLength(0);
 
-    // Case 5: Active duplicate prevention & cancellation
+    // Case 5: Unsupported video codecs and quiet audio are prepared for playback before registration
+    mode = 'incompatible_codec';
+    const r5Compatible = await request(app)
+      .post('/api/v1/admin/video-imports')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ lessonId, sourceUrl: 'https://www.facebook.com/watch/?v=1005' });
+    const jobPlayable = await waitJobTerminal(r5Compatible.body.data.job.id);
+    expect(jobPlayable.status).toBe('ready');
+    const [playableAsset] = await store.listLessonVideoAssets(lessonId, { onlyReady: true });
+    const playablePath = path.join(storageDir, playableAsset.storage_key);
+    const probeResult = await execFileAsync(ff.ffprobe, [
+      '-v',
+      'error',
+      '-show_entries',
+      'stream=codec_type,codec_name',
+      '-of',
+      'json',
+      playablePath,
+    ]);
+    const streamCodecs = JSON.parse(probeResult.stdout).streams;
+    expect(streamCodecs.find((stream) => stream.codec_type === 'video')?.codec_name).toBe('h264');
+    expect(streamCodecs.find((stream) => stream.codec_type === 'audio')?.codec_name).toBe('aac');
+    const [sourceLoudness, preparedLoudness] = await Promise.all(
+      [incompatibleCodecMp4, playablePath].map(async (filePath) => {
+        const result = await execFileAsync(ff.ffmpeg, [
+          '-hide_banner',
+          '-nostats',
+          '-i',
+          filePath,
+          '-map',
+          '0:a:0',
+          '-af',
+          'loudnorm=I=-14:TP=-1:LRA=8:print_format=json',
+          '-f',
+          'null',
+          'NUL',
+        ]);
+        const metrics = result.stderr.match(/\{\s*"input_i"[\s\S]*?\}/);
+        if (!metrics) throw new Error(`FFmpeg did not report loudness metrics for ${filePath}`);
+        return JSON.parse(metrics[0]);
+      })
+    );
+    expect(Number(preparedLoudness.input_i)).toBeGreaterThan(Number(sourceLoudness.input_i) + 3);
+    expect(Number(preparedLoudness.input_tp)).toBeLessThan(-1);
+    expect(fs.readdirSync(tempJobsDir)).toHaveLength(0);
+
+    // Case 6: Active duplicate prevention & cancellation
     mode = 'slow_cancel';
     const r5 = await request(app)
       .post('/api/v1/admin/video-imports')
@@ -523,7 +593,7 @@ describe('Phase 13 — Admin Video URL Import (Facebook -> Frenzine Downly -> Pr
     expect(cancelRes.body.data.cancelled).toBe(true);
     expect(cancelRes.body.data.job.status).toBe('cancelled');
     expect(await store.listLessonVideoAssets(freeLessonId, { onlyReady: false })).toHaveLength(0);
-    expect(fs.readdirSync(storageDir)).toHaveLength(0);
+    expect(fs.readdirSync(storageDir)).toEqual([lessonId]);
   }, 30_000);
 
   it('LIVE END-TO-END: Admin imports real Facebook URL via Frenzine Downly -> private storage -> asset registration -> student authorized encrypted download stream (no secret/URL leaks)', async () => {

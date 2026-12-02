@@ -210,10 +210,15 @@ describe('Phase 4: Complete Student Learning Experience (Dashboard -> Subjects -
         },
       ],
     });
+    const authorizePlaybackSpy = vi.spyOn(lmsApi, 'authorizePlayback');
 
     renderAt(['/lessons/les-1']);
     expect(await screen.findByText(/Prof\. Venkata Rao/i)).toBeInTheDocument();
     expect(screen.getByText(/Compute HCF using a = bq \+ r/i)).toBeInTheDocument();
+    expect(await screen.findByTestId('btn-download-video')).toBeDisabled();
+    expect(screen.queryByTestId('btn-stream-online-legacy')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('btn-watch-now')).not.toBeInTheDocument();
+    expect(authorizePlaybackSpy).not.toHaveBeenCalled();
 
     // Tab 2: Handwritten Notes + Zoom control
     fireEvent.click(screen.getByRole('tab', { name: /Handwritten Notes/i }));

@@ -405,13 +405,13 @@ export class VideoImportService {
     ipAddress = null,
     auditAction = 'video_import.completed',
   }) {
-    const validated = await this.ffmpegProcessor.validateImportedMp4Strict({
+    const sourceValidated = await this.ffmpegProcessor.validateImportedMp4Strict({
       filePath: tempVideoPath,
       maxBytes,
     });
 
     const normalizedExpected = String(expectedSha256 || '').trim().toLowerCase();
-    if (normalizedExpected && normalizedExpected !== validated.sha256Checksum) {
+    if (normalizedExpected && normalizedExpected !== sourceValidated.sha256Checksum) {
       throw new AppError(
         'Transferred MP4 failed SHA-256 integrity verification between worker and storage.',
         422,
@@ -420,7 +420,7 @@ export class VideoImportService {
     }
 
     // Re-check backend persistent disk capacity before committing permanent file
-    this.storageService.assertAvailableDiskSpace(validated.fileSizeBytes);
+    this.storageService.assertAvailableDiskSpace(sourceValidated.fileSizeBytes);
 
     if (this.cancelledJobIds.has(job.id)) {
       throw new AppError('Import cancelled by administrator.', 499, 'JOB_CANCELLED');
@@ -429,6 +429,32 @@ export class VideoImportService {
     await this.store.updateVideoImportJob(job.id, {
       status: 'importing',
       progress_percent: 95,
+      processing_stage: 'Preparing H.264/AAC offline playback',
+    });
+
+    const preparedVideoPath = path.join(path.dirname(tempVideoPath), `playback_${crypto.randomUUID()}.mp4`);
+    await this.ffmpegProcessor.prepareOfflineMp4({
+      inputPath: tempVideoPath,
+      outputPath: preparedVideoPath,
+      forceH264: true,
+      normalizeAudio: true,
+    });
+    const validated = await this.ffmpegProcessor.validateImportedMp4Strict({
+      filePath: preparedVideoPath,
+      maxBytes,
+    });
+    if (validated.videoCodec !== 'h264' || validated.audioCodec !== 'aac') {
+      throw new AppError(
+        'Prepared offline video must contain H.264 video and AAC audio.',
+        500,
+        'INCOMPATIBLE_TRANSCODE_OUTPUT'
+      );
+    }
+    this.storageService.assertAvailableDiskSpace(validated.fileSizeBytes);
+
+    await this.store.updateVideoImportJob(job.id, {
+      status: 'importing',
+      progress_percent: 97,
       processing_stage: 'Saving to private storage',
     });
 
@@ -448,7 +474,7 @@ export class VideoImportService {
         lessonId: lesson.id,
         qualityLabel: resolvedQuality,
         originalFileName: `${lesson.id}.mp4`,
-        sourceFilePath: tempVideoPath,
+        sourceFilePath: preparedVideoPath,
         useOpaqueAssetKey: true,
       });
 

@@ -50,6 +50,10 @@ const config = makeTestConfig({
   MAX_DEVICES_PER_STUDENT: 3,
   VIDEO_STORAGE_PROVIDER: process.env.VIDEO_STORAGE_PROVIDER || 'pikpak_local',
   PIKPAK_CLI_PATH: process.env.PIKPAK_CLI_PATH || '',
+  FFMPEG_PATH: process.env.FFMPEG_PATH || '',
+  FFPROBE_PATH: process.env.FFPROBE_PATH || '',
+  FRENZINE_WORKER_URL: process.env.FRENZINE_WORKER_URL || '',
+  FRENZINE_WORKER_SECRET: process.env.FRENZINE_WORKER_SECRET || '',
   STREAM_TOKEN_TTL_SECONDS: 900,
 });
 

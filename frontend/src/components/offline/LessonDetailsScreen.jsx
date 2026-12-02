@@ -7,7 +7,6 @@ import {
   Lock,
   Crown,
   WifiOff,
-  PlayCircle,
 } from 'lucide-react';
 import {
   DOWNLOAD_STATES,
@@ -41,7 +40,6 @@ export function LessonDetailsScreen({
   notesText = '',
   onUpgrade,
   onProgressSync,
-  onRequestOnlineStream,
 }) {
   const lesson = lessonDetails?.lesson || null;
   const offlineAsset = lessonDetails?.offlineAsset || null;
@@ -415,9 +413,9 @@ export function LessonDetailsScreen({
             )}
           </>
         ) : (
-          /* Legacy YouTube-only lesson (no authorized offline MP4 uploaded yet) */
+          /* Lesson cannot be played until an authorized offline MP4 is uploaded */
           <div
-            data-testid="online-only-lesson-notice"
+            data-testid="download-unavailable-notice"
             className="card"
             style={{
               background: '#f8fafc',
@@ -430,18 +428,13 @@ export function LessonDetailsScreen({
               Offline MP4 Not Yet Uploaded
             </div>
             <p style={{ margin: '0 0 12px', fontSize: '0.82rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>
-              Offline download requires an authorized MP4 uploaded by the administrator. You can still stream this lesson online inside the app.
+              The administrator must upload an authorized MP4 before this lesson can be downloaded and watched. Videos play only from a verified copy saved in this device's private storage.
             </p>
-            {capabilities.hasOnlinePlayback && onRequestOnlineStream && (
-              <button
-                type="button"
-                data-testid="btn-stream-online-legacy"
-                className="btn btn-primary btn-block"
-                onClick={onRequestOnlineStream}
-              >
-                <PlayCircle size={18} /> Stream Lesson Online
-              </button>
-            )}
+            <VideoDownloadButton
+              status={DOWNLOAD_STATES.NOT_DOWNLOADED}
+              disabled
+              onDownload={() => handleStartDownload(false)}
+            />
           </div>
         )}
       </div>

@@ -295,9 +295,17 @@ export class FfmpegProcessor {
    * Optimizes an authorized organization-owned MP4 for Android Media3 offline playback:
    * - Moves moov atom to front (+faststart) for instant seeking
    * - Optionally transcodes to a target resolution variant (e.g. 480p or 720p H.264/AAC)
-   * - Gracefully falls back to verified MP4 pass-through if ffmpeg binary is not installed
+   * - Can require standard H.264/AAC output, failing explicitly if FFmpeg is unavailable
+   * - Can compress and limit audio to improve dialogue audibility without clipping peaks
+   * - Otherwise gracefully falls back to verified MP4 pass-through if FFmpeg is not installed
    */
-  async prepareOfflineMp4({ inputPath, outputPath, targetHeight = null }) {
+    async prepareOfflineMp4({
+      inputPath,
+      outputPath,
+      targetHeight = null,
+      forceH264 = false,
+      normalizeAudio = false,
+    }) {
     const validMp4 = await validateMp4FileHeader(inputPath);
     if (!validMp4) {
       throw new AppError(
@@ -310,23 +318,42 @@ export class FfmpegProcessor {
     const probe = await this.probeVideo(inputPath);
     const hasFfmpeg = await this.isFfmpegAvailable();
 
+    if (forceH264 && !hasFfmpeg) {
+      throw new AppError(
+        'FFmpeg is required to prepare this video for compatible offline playback.',
+        500,
+        'FFMPEG_UNAVAILABLE'
+      );
+    }
+
     if (hasFfmpeg) {
       const args = ['-y', '-i', inputPath];
-      if (targetHeight && Number(targetHeight) >= 240 && Number(targetHeight) <= 1080) {
+      const shouldScale = targetHeight && Number(targetHeight) >= 240 && Number(targetHeight) <= 1080;
+      if (forceH264 || shouldScale) {
+        args.push('-map', '0:v:0', '-map', '0:a:0');
+        if (shouldScale) {
+          args.push('-vf', `scale=-2:${Math.floor(Number(targetHeight))}`);
+        }
         args.push(
-          '-vf',
-          `scale=-2:${Math.floor(Number(targetHeight))}`,
           '-c:v',
           'libx264',
           '-preset',
           'veryfast',
           '-crf',
           '24',
+          '-pix_fmt',
+          'yuv420p',
           '-c:a',
           'aac',
           '-b:a',
           '128k'
         );
+        if (normalizeAudio) {
+          args.push(
+            '-af',
+            'acompressor=threshold=0.125:ratio=4:attack=20:release=250:makeup=4,alimiter=limit=0.65:level=false'
+          );
+        }
       } else {
         args.push('-c', 'copy');
       }
@@ -350,6 +377,13 @@ export class FfmpegProcessor {
               : finalProbe.qualityLabel || probe.qualityLabel || '720p',
         };
       } catch (err) {
+        if (forceH264) {
+          throw new AppError(
+            `FFmpeg failed to prepare H.264/AAC playback: ${err.message}`,
+            500,
+            'TRANSCODE_FAILED'
+          );
+        }
         this.logger.warn(
           `[ffmpeg-processor] FFmpeg faststart/transcode failed (${err.message}); falling back to verified source MP4.`
         );

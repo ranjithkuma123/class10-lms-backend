@@ -174,6 +174,11 @@ describe('Phase 12 — Offline Video Downloader Mobile UI & All 14 Scenarios', (
     expect(screen.getByTestId('offline-mode-badge')).toHaveTextContent('Offline Media3 Player');
     const videoEl = screen.getByTestId('offline-html5-video');
     expect(videoEl.getAttribute('controlsList')).toContain('nodownload');
+    expect(URL.createObjectURL).toHaveBeenCalledTimes(1);
+
+    Object.defineProperty(videoEl, 'currentTime', { configurable: true, value: 15 });
+    fireEvent.timeUpdate(videoEl);
+    await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalledTimes(1));
 
     // Close player & verify Scenario 13: simulate missing/deleted local file -> restores Download Video
     fireEvent.click(screen.getByRole('button', { name: /Close offline player/i }));
