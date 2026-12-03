@@ -3,7 +3,6 @@ import { useNavigate } from 'react-router-dom';
 import {
   LogOut,
   Smartphone,
-  Trash2,
   Save,
   Settings,
   BookOpen,
@@ -15,6 +14,8 @@ import {
   ChevronRight,
   Crown,
   Download,
+  ShieldCheck,
+  Phone,
 } from 'lucide-react';
 import { AppLayout } from '../components/common/AppLayout.jsx';
 import { ErrorState, LoadingSkeleton } from '../components/common/StateViews.jsx';
@@ -27,7 +28,6 @@ export function ProfileSettingsPage() {
 
   const [showEditor, setShowEditor] = useState(false);
   const [fullName, setFullName] = useState(user?.fullName || '');
-  const [phone, setPhone] = useState(user?.phone || '');
   const [board, setBoard] = useState(user?.board || 'AP');
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState(null);
@@ -62,7 +62,7 @@ export function ProfileSettingsPage() {
     setSavedMsg(null);
     setError(null);
     try {
-      await lmsApi.updateProfile({ fullName, phone: phone || undefined, board });
+      await lmsApi.updateProfile({ fullName, board });
       await refreshProfile();
       setSavedMsg('Profile updated successfully.');
       setShowEditor(false);
@@ -70,19 +70,6 @@ export function ProfileSettingsPage() {
       setError(err.message);
     } finally {
       setSaving(false);
-    }
-  };
-
-  const handleRevokeDevice = async (deviceId) => {
-    try {
-      await lmsApi.revokeDevice(deviceId);
-      if (deviceId === currentDeviceId) {
-        await logout();
-        return;
-      }
-      await loadDevices();
-    } catch (err) {
-      setError(err.message);
     }
   };
 
@@ -215,14 +202,46 @@ export function ProfileSettingsPage() {
             </select>
           </div>
           <div className="input-group">
-            <label className="input-label" htmlFor="p-phone">Phone Number</label>
-            <input
+            <label className="input-label" htmlFor="p-phone">Verified Mobile Number</label>
+            <div
               id="p-phone"
-              className="input-field"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              placeholder="10-digit number"
-            />
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+                padding: '10px 12px',
+                borderRadius: 12,
+                background: '#f8fafc',
+                border: '1px solid #cbd5e1',
+              }}
+            >
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.88rem', fontWeight: 700, color: '#0f214d' }}>
+                <Phone size={15} color="#10b981" />
+                {user?.phoneE164 || user?.phone || 'Not linked'}
+                {user?.phoneVerified && (
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: '0.72rem', color: '#047857' }}>
+                    <ShieldCheck size={13} /> OTP Verified
+                  </span>
+                )}
+              </span>
+              <button
+                type="button"
+                className="btn btn-outline"
+                style={{ minHeight: 32, padding: '4px 10px', fontSize: '0.76rem' }}
+                onClick={() =>
+                  navigate('/verify-mobile', {
+                    state: {
+                      purpose: user?.phoneVerified ? 'profile_phone_change' : 'signup',
+                      phone: user?.phoneE164 || user?.phone || '',
+                      returnTo: '/profile',
+                    },
+                  })
+                }
+              >
+                {user?.phoneVerified ? 'Change via OTP' : 'Verify via OTP'}
+              </button>
+            </div>
           </div>
           <button className="btn btn-primary btn-block" type="submit" disabled={saving}>
             <Save size={16} /> {saving ? 'Saving...' : 'Save Changes'}
@@ -295,6 +314,20 @@ export function ProfileSettingsPage() {
           <ChevronRight size={17} color="#64748b" />
         </button>
 
+        <button type="button" className="profile-menu-row" onClick={() => navigate('/face-enrollment')}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 12 }}>
+            <ShieldCheck size={19} color="#10b981" /> Face Auth Prototype {user?.faceEnrolled ? '(Enrolled)' : '(Optional)'}
+          </span>
+          <ChevronRight size={17} color="#64748b" />
+        </button>
+
+        <button type="button" className="profile-menu-row" onClick={() => navigate('/security-settings')}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 12 }}>
+            <ShieldCheck size={19} color="#1e64f0" /> Account &amp; Device Security Center
+          </span>
+          <ChevronRight size={17} color="#64748b" />
+        </button>
+
         <button type="button" className="profile-menu-row" onClick={() => navigate('/payments/history')}>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 12 }}>
             <FileBarChart2 size={19} color="#10b981" /> Payment Transaction History
@@ -336,11 +369,22 @@ export function ProfileSettingsPage() {
         </button>
       </div>
 
-      {/* Registered Devices Security Panel */}
+      {/* Registered Devices Security Panel (1 Device Cap — Admin-Gated Replacement) */}
       <div className="card">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
-          <Smartphone size={18} color="#1e64f0" />
-          <h3 style={{ margin: 0, fontSize: '0.94rem', fontWeight: 800 }}>Registered Devices</h3>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+            marginBottom: 10,
+          }}
+        >
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            <Smartphone size={18} color="#1e64f0" />
+            <h3 style={{ margin: 0, fontSize: '0.94rem', fontWeight: 800 }}>Registered Devices</h3>
+          </span>
+          <span className="badge badge-blue">Max 1 Device</span>
         </div>
         {loadingDevices ? (
           <LoadingSkeleton rows={1} />
@@ -366,22 +410,44 @@ export function ProfileSettingsPage() {
                 </div>
                 <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
                   {d.platform.toUpperCase()} {d.osVersion || ''} &bull;{' '}
-                  {d.isActive ? 'Active' : 'Revoked'}
+                  {d.isActive ? 'Active & Bound' : 'Revoked'}
+                  {d.keystoreBacked && ' · Keystore Hardware Locked'}
                 </div>
               </div>
-              {d.isActive && (
+              {d.isActive && !d.publicKeyFingerprint && d.id === currentDeviceId && (
                 <button
                   type="button"
                   className="btn btn-outline"
-                  onClick={() => handleRevokeDevice(d.id)}
-                  style={{ minHeight: 34, padding: '4px 10px', fontSize: '0.76rem', color: 'var(--danger)' }}
+                  onClick={() => navigate('/device-binding', { state: { purpose: 'login_verify', returnTo: '/profile' } })}
+                  style={{ minHeight: 34, padding: '4px 10px', fontSize: '0.75rem' }}
                 >
-                  <Trash2 size={14} /> Revoke
+                  <ShieldCheck size={14} /> Verify Key
                 </button>
               )}
             </div>
           ))
         )}
+        <div
+          style={{
+            fontSize: '0.75rem',
+            color: '#475569',
+            marginTop: 6,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+          }}
+        >
+          <span>Self-revocation is disabled. Lost or changed phones require Admin approval.</span>
+          <button
+            type="button"
+            className="btn btn-outline"
+            onClick={() => navigate('/device-replacement')}
+            style={{ minHeight: 32, padding: '4px 10px', fontSize: '0.74rem', flexShrink: 0 }}
+          >
+            Request Change
+          </button>
+        </div>
       </div>
 
       {/* Exact Screen 8 Soft-Red Logout Pill Button */}

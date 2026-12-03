@@ -23,6 +23,17 @@ import { RevisionZonePage } from './pages/RevisionZonePage.jsx';
 import { LessonPlayerPage } from './pages/LessonPlayerPage.jsx';
 import { MyDownloadsScreen } from './pages/MyDownloadsScreen.jsx';
 import { ProfileSettingsPage } from './pages/ProfileSettingsPage.jsx';
+import { MobileVerificationPage } from './pages/MobileVerificationPage.jsx';
+import { OtpVerificationPage } from './pages/OtpVerificationPage.jsx';
+import { DeviceRegistrationPage } from './pages/DeviceRegistrationPage.jsx';
+import { DeviceMismatchPage } from './pages/DeviceMismatchPage.jsx';
+import { ExistingDeviceWarningPage } from './pages/ExistingDeviceWarningPage.jsx';
+import { FaceEnrollmentPage } from './pages/FaceEnrollmentPage.jsx';
+import { FaceVerificationPage } from './pages/FaceVerificationPage.jsx';
+import { VerificationFailurePage } from './pages/VerificationFailurePage.jsx';
+import { DeviceReplacementRequestPage } from './pages/DeviceReplacementRequestPage.jsx';
+import { RecoveryInstructionsPage } from './pages/RecoveryInstructionsPage.jsx';
+import { SecuritySettingsPage } from './pages/SecuritySettingsPage.jsx';
 
 function AndroidHardwareBackBridge() {
   const navigate = useNavigate();
@@ -57,43 +68,50 @@ function AndroidHardwareBackBridge() {
   return null;
 }
 
-export function resolveAuthenticatedHome(subscription) {
+export function resolveAuthenticatedHome(subscription, user = null) {
+  if (user && user.phoneVerified === false) return '/verify-mobile';
   if (subscription?.isActive) return '/dashboard';
   if (subscription?.status === 'expired') return '/renewal';
   return '/subscription';
 }
 
-function ProtectedRoute({ children }) {
-  const { status } = useAuth();
+function ProtectedRoute({ children, allowUnverifiedPhone = false }) {
+  const { status, user } = useAuth();
   if (status === 'loading') return <SplashPage />;
   if (status !== 'authenticated') return <Navigate to="/login" replace />;
+  if (!allowUnverifiedPhone && user?.phoneVerified === false) {
+    return <Navigate to="/verify-mobile" replace />;
+  }
   return children;
 }
 
 function SubscriptionRequiredRoute({ children }) {
-  const { status, subscription } = useAuth();
+  const { status, subscription, user } = useAuth();
   if (status === 'loading') return <SplashPage />;
   if (status !== 'authenticated') return <Navigate to="/login" replace />;
+  if (user?.phoneVerified === false) {
+    return <Navigate to="/verify-mobile" replace />;
+  }
   if (!subscription?.isActive) {
-    return <Navigate to={resolveAuthenticatedHome(subscription)} replace />;
+    return <Navigate to={resolveAuthenticatedHome(subscription, user)} replace />;
   }
   return children;
 }
 
 function PublicOnlyRoute({ children }) {
-  const { status, subscription } = useAuth();
+  const { status, subscription, user } = useAuth();
   if (status === 'loading') return <SplashPage />;
   if (status === 'authenticated') {
-    return <Navigate to={resolveAuthenticatedHome(subscription)} replace />;
+    return <Navigate to={resolveAuthenticatedHome(subscription, user)} replace />;
   }
   return children;
 }
 
 function SmartFallbackRoute() {
-  const { status, subscription } = useAuth();
+  const { status, subscription, user } = useAuth();
   if (status === 'loading') return <SplashPage />;
   if (status !== 'authenticated') return <Navigate to="/" replace />;
-  return <Navigate to={resolveAuthenticatedHome(subscription)} replace />;
+  return <Navigate to={resolveAuthenticatedHome(subscription, user)} replace />;
 }
 
 export function AppRoutes() {
@@ -143,6 +161,66 @@ export function AppRoutes() {
         />
         <Route path="/terms" element={<LegalPage type="terms" />} />
         <Route path="/privacy" element={<LegalPage type="privacy" />} />
+        <Route
+          path="/verify-mobile"
+          element={
+            <ProtectedRoute allowUnverifiedPhone>
+              <MobileVerificationPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/verify-otp"
+          element={
+            <ProtectedRoute allowUnverifiedPhone>
+              <OtpVerificationPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/device-binding"
+          element={
+            <ProtectedRoute>
+              <DeviceRegistrationPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route path="/device-mismatch" element={<DeviceMismatchPage />} />
+        <Route path="/existing-device-warning" element={<ExistingDeviceWarningPage />} />
+        <Route
+          path="/face-enrollment"
+          element={
+            <ProtectedRoute>
+              <FaceEnrollmentPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/face-verify"
+          element={
+            <ProtectedRoute>
+              <FaceVerificationPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/face-failed"
+          element={
+            <ProtectedRoute>
+              <VerificationFailurePage />
+            </ProtectedRoute>
+          }
+        />
+        <Route path="/device-replacement" element={<DeviceReplacementRequestPage />} />
+        <Route path="/recovery-instructions" element={<RecoveryInstructionsPage />} />
+        <Route
+          path="/security-settings"
+          element={
+            <ProtectedRoute>
+              <SecuritySettingsPage />
+            </ProtectedRoute>
+          }
+        />
         <Route
           path="/dashboard"
           element={

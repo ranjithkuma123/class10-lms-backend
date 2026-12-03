@@ -34,9 +34,14 @@ function resolveDefaultApiBaseUrl() {
 }
 
 const resolvedApiBaseUrl = resolveDefaultApiBaseUrl().replace(/\/$/, '');
+const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL || '').trim().replace(/\/$/, '');
+const supabaseAnonKey = (import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim();
 
 export const APP_CONFIG = {
   apiBaseUrl: resolvedApiBaseUrl,
+  supabaseUrl,
+  supabaseAnonKey,
+  isDirectSupabaseEnabled: Boolean(supabaseUrl && supabaseAnonKey),
   appName: import.meta.env.VITE_APP_NAME || 'Class 10 SSC LMS',
   appVersion: import.meta.env.VITE_APP_VERSION || '1.0.0',
   supportEmail: import.meta.env.VITE_SUPPORT_EMAIL || 'support@class10lms.in',
@@ -45,6 +50,26 @@ export const APP_CONFIG = {
 };
 
 export function validateRuntimeConfig() {
+  if (import.meta.env.VITE_SUPABASE_SERVICE_ROLE_KEY) {
+    throw new Error(
+      '[SECURITY ERROR] Service-role credentials must NEVER be included in the frontend or Android APK.'
+    );
+  }
+  if (APP_CONFIG.supabaseAnonKey) {
+    try {
+      const parts = APP_CONFIG.supabaseAnonKey.split('.');
+      if (parts.length === 3) {
+        const claims = JSON.parse(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/')));
+        if (claims?.role === 'service_role') {
+          throw new Error(
+            '[SECURITY ERROR] VITE_SUPABASE_ANON_KEY must NEVER contain a service_role JWT.'
+          );
+        }
+      }
+    } catch (err) {
+      if (String(err?.message || '').includes('SECURITY ERROR')) throw err;
+    }
+  }
   if (APP_CONFIG.isProduction) {
     if (!APP_CONFIG.apiBaseUrl.startsWith('https://')) {
       throw new Error(
@@ -54,6 +79,11 @@ export function validateRuntimeConfig() {
     if (isLoopback(APP_CONFIG.apiBaseUrl)) {
       throw new Error(
         `[SECURITY ERROR] Production API base URL cannot be localhost or loopback (got: ${APP_CONFIG.apiBaseUrl})`
+      );
+    }
+    if (APP_CONFIG.supabaseUrl && !APP_CONFIG.supabaseUrl.startsWith('https://')) {
+      throw new Error(
+        `[SECURITY ERROR] Production Supabase URL must use HTTPS (got: ${APP_CONFIG.supabaseUrl})`
       );
     }
   }

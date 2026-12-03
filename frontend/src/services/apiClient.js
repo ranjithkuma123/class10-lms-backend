@@ -97,6 +97,9 @@ async function performSingleFlightRefresh() {
       headers: {
         'Content-Type': 'application/json',
         'X-Device-Id': device.deviceId,
+        ...(device.publicKeyFingerprint
+          ? { 'X-Device-Key-Fingerprint': device.publicKeyFingerprint }
+          : {}),
         'X-App-Version': APP_CONFIG.appVersion,
       },
       body: JSON.stringify({
@@ -137,6 +140,9 @@ export async function apiRequest(
   const buildHeaders = (accessToken) => ({
     'Content-Type': 'application/json',
     'X-Device-Id': device.deviceId,
+    ...(device.publicKeyFingerprint
+      ? { 'X-Device-Key-Fingerprint': device.publicKeyFingerprint }
+      : {}),
     'X-App-Version': APP_CONFIG.appVersion,
     ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
     ...headers,
@@ -174,9 +180,16 @@ export async function apiRequest(
     if (
       auth &&
       res.status === 401 &&
-      ['SESSION_REVOKED', 'DEVICE_REVOKED', 'TOKEN_REUSE_DETECTED', 'SESSION_EXPIRED'].includes(
-        errCode
-      )
+      [
+        'SESSION_REVOKED',
+        'DEVICE_REVOKED',
+        'DEVICE_SESSION_MISMATCH',
+        'DEVICE_KEY_MISMATCH',
+        'DEVICE_HEADER_REQUIRED',
+        'TOKEN_SUPERSEDED',
+        'TOKEN_REUSE_DETECTED',
+        'SESSION_EXPIRED',
+      ].includes(errCode)
     ) {
       await clearTokens();
       notifyUnauthorized(errCode);

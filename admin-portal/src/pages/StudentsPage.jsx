@@ -71,6 +71,21 @@ export function StudentsPage() {
     setToast('Notification delivered to student app.');
   };
 
+  const handleRevokeDevice = async (deviceId) => {
+    await adminApi.revokeStudentDevice(selected.id, deviceId, 'admin_security_panel_revoke');
+    setToast('Device revoked and active sessions terminated.');
+    await openProfile(selected);
+  };
+
+  const handleReplacementDecision = async (requestId, decision) => {
+    await adminApi.decideDeviceReplacement(requestId, {
+      decision,
+      reviewNotes: `Reviewed in Student Profile by Admin (${decision})`,
+    });
+    setToast(`Device replacement request ${decision}.`);
+    await openProfile(selected);
+  };
+
   return (
     <AdminLayout
       title="Student Management"
@@ -308,6 +323,112 @@ export function StudentsPage() {
                   Send to Mobile App
                 </button>
               </div>
+            </div>
+
+            {/* Device Binding, Active Sessions, Network Telemetry & Face Outcomes (Zero Templates) */}
+            <div className="card-panel p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-bold uppercase text-slate-500">
+                  Identity, Bound Devices &amp; Session Security (Max 1 Device)
+                </h3>
+                <span className="text-[11px] font-semibold text-slate-500">
+                  Active Sessions: {(detail.activeSessions || []).length}
+                </span>
+              </div>
+
+              <div className="space-y-2">
+                {(detail.devices || []).length === 0 ? (
+                  <div className="text-xs text-slate-400">No devices bound yet.</div>
+                ) : (
+                  detail.devices.map((dev) => (
+                    <div
+                      key={dev.id}
+                      className="flex items-center justify-between text-xs border border-slate-100 rounded-lg p-2.5"
+                    >
+                      <div>
+                        <div className="font-bold text-[#172554]">
+                          {dev.device_name || dev.deviceName}{' '}
+                          <span
+                            className={`ml-1 px-1.5 py-0.5 rounded text-[10px] ${
+                              dev.is_active ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'
+                            }`}
+                          >
+                            {dev.is_active ? 'ACTIVE' : 'REVOKED'}
+                          </span>
+                        </div>
+                        <div className="text-slate-500 text-[11px]">
+                          {(dev.platform || 'android').toUpperCase()} {dev.os_version || ''} · Attestation:{' '}
+                          {dev.hardwareAttestationLevel || 'software_or_unknown'}
+                        </div>
+                      </div>
+                      {dev.is_active && (
+                        <button
+                          type="button"
+                          onClick={() => handleRevokeDevice(dev.id)}
+                          className="btn-secondary text-[11px] px-2.5 py-1 text-red-600"
+                        >
+                          Revoke Device
+                        </button>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+
+              {(detail.replacementRequests || []).length > 0 && (
+                <div className="pt-2 border-t border-slate-100 space-y-2">
+                  <div className="text-[11px] font-bold uppercase text-slate-500">
+                    Device Replacement Requests
+                  </div>
+                  {detail.replacementRequests.map((reqRow) => (
+                    <div key={reqRow.id} className="text-xs border border-slate-100 rounded-lg p-2.5 space-y-1">
+                      <div className="flex justify-between font-semibold">
+                        <span>New Device: {reqRow.new_device_name}</span>
+                        <span className="uppercase font-bold">{reqRow.status}</span>
+                      </div>
+                      <div className="text-slate-600">{reqRow.reason}</div>
+                      {reqRow.status === 'pending' && (
+                        <div className="flex gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => handleReplacementDecision(reqRow.id, 'approved')}
+                            className="btn-primary text-[11px] px-2.5 py-1"
+                          >
+                            Approve Replacement
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleReplacementDecision(reqRow.id, 'rejected')}
+                            className="btn-secondary text-[11px] px-2.5 py-1 text-red-600"
+                          >
+                            Reject
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {(detail.faceAttempts || []).length > 0 && (
+                <div className="pt-2 border-t border-slate-100">
+                  <div className="text-[11px] font-bold uppercase text-slate-500 mb-1">
+                    Face Prototype Attempt Outcomes (Non-Biometric Metadata Only)
+                  </div>
+                  <div className="space-y-1 text-[11px] text-slate-600">
+                    {detail.faceAttempts.slice(0, 5).map((fa) => (
+                      <div key={fa.id} className="flex justify-between">
+                        <span>
+                          {fa.attemptType} · <strong>{fa.outcome}</strong>
+                        </span>
+                        <span>
+                          Sim {(fa.similarityScore * 100).toFixed(0)}% / Live {(fa.livenessScore * 100).toFixed(0)}%
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Enrolled Subjects Progress */}

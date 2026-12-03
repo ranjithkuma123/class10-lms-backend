@@ -1,6 +1,13 @@
 import { APP_CONFIG } from '../config/env.js';
 import { apiRequest } from './apiClient.js';
-import { getDeviceMetadata, requestPlayIntegrityToken } from './nativeBridge.js';
+import {
+  buildDeviceBindPayloadString,
+  getDeviceMetadata,
+  getOrCreateDeviceKeyPair,
+  requestPlayIntegrityToken,
+  signDeviceChallenge,
+} from './nativeBridge.js';
+import { invokeSupabaseEdgeFunction } from './supabaseClient.js';
 
 export const lmsApi = {
   async checkUsername(username) {
@@ -45,15 +52,148 @@ export const lmsApi = {
 
   async login({ email, password }) {
     const device = await getDeviceMetadata(APP_CONFIG.appVersion);
-    return apiRequest('/auth/login', {
+    return apiRequest('/student/auth/login', {
       method: 'POST',
       auth: false,
-      body: { email, password, device },
+      body: { identifier: email, email, password, device },
+    });
+  },
+
+  async getStudentLoginVerificationStatus(challengeToken) {
+    return apiRequest('/student/auth/verification-status', {
+      method: 'GET',
+      auth: false,
+      headers: { 'X-Login-Challenge-Token': challengeToken },
+    });
+  },
+
+  async initiateLoginSimVerification(challengeToken, deviceContext = {}) {
+    return apiRequest('/student/auth/sim/initiate', {
+      method: 'POST',
+      auth: false,
+      headers: { 'X-Login-Challenge-Token': challengeToken },
+      body: deviceContext,
+    });
+  },
+
+  async verifyLoginSimStatus(challengeToken, payload = {}) {
+    return apiRequest('/student/auth/sim/verify', {
+      method: 'POST',
+      auth: false,
+      headers: { 'X-Login-Challenge-Token': challengeToken },
+      body: payload,
+    });
+  },
+
+  async requestLoginFaceChallenge(challengeToken) {
+    return apiRequest('/student/auth/face/challenge', {
+      method: 'POST',
+      auth: false,
+      headers: { 'X-Login-Challenge-Token': challengeToken },
+      body: {},
+    });
+  },
+
+  async verifyLoginFaceAttempt(challengeToken, payload = {}) {
+    return apiRequest('/student/auth/face/verify', {
+      method: 'POST',
+      auth: false,
+      headers: { 'X-Login-Challenge-Token': challengeToken },
+      body: payload,
+    });
+  },
+
+  async requestLoginDeviceChallenge(challengeToken, { publicKeyFingerprint = null } = {}) {
+    return apiRequest('/student/auth/device/challenge', {
+      method: 'POST',
+      auth: false,
+      headers: { 'X-Login-Challenge-Token': challengeToken },
+      body: { publicKeyFingerprint },
+    });
+  },
+
+  async verifyLoginDevice(challengeToken, { deviceChallengeNonce = null } = {}) {
+    const device = await getDeviceMetadata(APP_CONFIG.appVersion);
+    let signature = null;
+    let signatureFormat = 'auto';
+    if (deviceChallengeNonce && device.publicKeyFingerprint) {
+      const challengeData = await this.getStudentLoginVerificationStatus(challengeToken).catch(() => null);
+      void challengeData;
+    }
+    return apiRequest('/student/auth/device/verify', {
+      method: 'POST',
+      auth: false,
+      headers: { 'X-Login-Challenge-Token': challengeToken },
+      body: { device, deviceChallengeNonce, signature, signatureFormat },
+    });
+  },
+
+  async verifyLoginDeviceWithKeystore(challengeToken, { userId }) {
+    const deviceMeta = await getDeviceMetadata(APP_CONFIG.appVersion);
+    const keyInfo = await getOrCreateDeviceKeyPair().catch(() => null);
+    let deviceChallengeNonce = null;
+    let signature = null;
+    let signatureFormat = 'auto';
+
+    if (keyInfo?.publicKeySpki && keyInfo?.publicKeyFingerprint && userId) {
+      const chal = await this.requestLoginDeviceChallenge(challengeToken, {
+        publicKeyFingerprint: keyInfo.publicKeyFingerprint,
+      });
+      deviceChallengeNonce = chal.challengeNonce;
+      const signingPayload = buildDeviceBindPayloadString({
+        challengeNonce: chal.challengeNonce,
+        userId,
+        deviceId: deviceMeta.deviceId,
+        publicKeyFingerprint: keyInfo.publicKeyFingerprint,
+      });
+      const signed = await signDeviceChallenge(signingPayload);
+      signature = signed.signature;
+      signatureFormat = signed.signatureFormat || 'auto';
+    }
+
+    return apiRequest('/student/auth/device/verify', {
+      method: 'POST',
+      auth: false,
+      headers: { 'X-Login-Challenge-Token': challengeToken },
+      body: {
+        device: deviceMeta,
+        ...(deviceChallengeNonce ? { deviceChallengeNonce } : {}),
+        ...(signature ? { signature, signatureFormat } : {}),
+      },
+    });
+  },
+
+  async completeStudentLogin(challengeToken) {
+    const device = await getDeviceMetadata(APP_CONFIG.appVersion);
+    return apiRequest('/student/auth/complete', {
+      method: 'POST',
+      auth: false,
+      headers: { 'X-Login-Challenge-Token': challengeToken },
+      body: { device },
+    });
+  },
+
+  async submitLoginRecovery(challengeToken, payload = {}) {
+    return apiRequest('/student/auth/recovery', {
+      method: 'POST',
+      auth: false,
+      headers: { 'X-Login-Challenge-Token': challengeToken },
+      body: payload,
     });
   },
 
   async logout({ allDevices = false } = {}) {
     return apiRequest('/auth/logout', { method: 'POST', body: { allDevices } });
+  },
+
+  async sessionHeartbeat({ sessionId = null, networkType = 'unknown' } = {}) {
+    if (APP_CONFIG.isDirectSupabaseEnabled) {
+      return invokeSupabaseEdgeFunction('session-heartbeat', { sessionId, networkType });
+    }
+    return apiRequest('/auth/session/heartbeat', {
+      method: 'POST',
+      body: { sessionId, networkType },
+    });
   },
 
   async getMe() {
@@ -64,12 +204,168 @@ export const lmsApi = {
     return apiRequest('/auth/me', { method: 'PATCH', body: patch });
   },
 
+  async sendMobileOtp({ phone, purpose = 'signup' }) {
+    if (APP_CONFIG.isDirectSupabaseEnabled) {
+      return invokeSupabaseEdgeFunction('otp-send', { phone, purpose });
+    }
+    return apiRequest('/auth/otp/send', {
+      method: 'POST',
+      body: { phone, purpose },
+    });
+  },
+
+  async verifyMobileOtp({ phone, otp, purpose = 'signup' }) {
+    if (APP_CONFIG.isDirectSupabaseEnabled) {
+      return invokeSupabaseEdgeFunction('otp-verify', { phone, otp, purpose });
+    }
+    return apiRequest('/auth/otp/verify', {
+      method: 'POST',
+      body: { phone, otp, purpose },
+    });
+  },
+
   async listDevices() {
     return apiRequest('/devices');
   },
 
+  async requestDeviceChallenge({ purpose = 'first_bind', publicKeyFingerprint = null } = {}) {
+    if (APP_CONFIG.isDirectSupabaseEnabled) {
+      return invokeSupabaseEdgeFunction('device-challenge', { purpose, publicKeyFingerprint });
+    }
+    return apiRequest('/devices/challenge', {
+      method: 'POST',
+      body: { purpose, publicKeyFingerprint },
+    });
+  },
+
+  async bindVerifiedDevice(payload) {
+    if (APP_CONFIG.isDirectSupabaseEnabled) {
+      return invokeSupabaseEdgeFunction('device-bind', payload);
+    }
+    return apiRequest('/devices/bind', {
+      method: 'POST',
+      body: payload,
+    });
+  },
+
+  async bindCurrentDevice({ userId, purpose = 'first_bind' } = {}) {
+    const deviceMeta = await getDeviceMetadata(APP_CONFIG.appVersion);
+    const keyInfo = await getOrCreateDeviceKeyPair();
+    if (!keyInfo?.publicKeySpki || !keyInfo?.publicKeyFingerprint) {
+      throw new Error('Hardware-backed device keypair could not be generated on this device.');
+    }
+    const challenge = await this.requestDeviceChallenge({
+      purpose,
+      publicKeyFingerprint: keyInfo.publicKeyFingerprint,
+    });
+    const signingPayload = buildDeviceBindPayloadString({
+      challengeNonce: challenge.challengeNonce,
+      userId,
+      deviceId: deviceMeta.deviceId,
+      publicKeyFingerprint: keyInfo.publicKeyFingerprint,
+    });
+    const signed = await signDeviceChallenge(signingPayload);
+    return this.bindVerifiedDevice({
+      challengeNonce: challenge.challengeNonce,
+      deviceId: deviceMeta.deviceId,
+      publicKeySpki: signed.publicKeySpki || keyInfo.publicKeySpki,
+      signature: signed.signature,
+      signatureFormat: signed.signatureFormat || 'auto',
+      deviceName: deviceMeta.deviceName,
+      manufacturer: deviceMeta.manufacturer,
+      osVersion: deviceMeta.osVersion,
+      appVersion: deviceMeta.appVersion,
+      platform: deviceMeta.platform,
+      keystoreBacked: Boolean(signed.keystoreBacked ?? keyInfo.keystoreBacked),
+      hardwareAttestationLevel:
+        signed.hardwareAttestationLevel || keyInfo.hardwareAttestationLevel || 'software_or_unknown',
+    });
+  },
+
   async revokeDevice(deviceId) {
     return apiRequest(`/devices/${deviceId}`, { method: 'DELETE' });
+  },
+
+  async getFaceStatus() {
+    return apiRequest('/auth/face/status');
+  },
+
+  async requestFaceChallenge({ attemptType = 'login_verify' } = {}) {
+    if (APP_CONFIG.isDirectSupabaseEnabled) {
+      return invokeSupabaseEdgeFunction('face-verify', { action: 'challenge', attemptType });
+    }
+    return apiRequest('/auth/face/challenge', {
+      method: 'POST',
+      body: { attemptType },
+    });
+  },
+
+  async enrollFacePrototype(payload) {
+    if (APP_CONFIG.isDirectSupabaseEnabled) {
+      return invokeSupabaseEdgeFunction('face-verify', { ...payload, action: 'enroll' });
+    }
+    return apiRequest('/auth/face/enroll', {
+      method: 'POST',
+      body: payload,
+    });
+  },
+
+  async verifyFacePrototype(payload) {
+    if (APP_CONFIG.isDirectSupabaseEnabled) {
+      return invokeSupabaseEdgeFunction('face-verify', { ...payload, action: 'verify' });
+    }
+    return apiRequest('/auth/face/verify', {
+      method: 'POST',
+      body: payload,
+    });
+  },
+
+  async deleteFaceTemplate() {
+    if (APP_CONFIG.isDirectSupabaseEnabled) {
+      return invokeSupabaseEdgeFunction('face-verify', { action: 'delete' });
+    }
+    return apiRequest('/auth/face/template', { method: 'DELETE' });
+  },
+
+  async listReplacementRequests() {
+    return apiRequest('/devices/replacement-requests');
+  },
+
+  async submitReplacementRequest({ reason } = {}) {
+    const deviceMeta = await getDeviceMetadata(APP_CONFIG.appVersion);
+    if (APP_CONFIG.isDirectSupabaseEnabled) {
+      return invokeSupabaseEdgeFunction('device-replacement', {
+        reason,
+        newDeviceId: deviceMeta.deviceId,
+        newDeviceName: deviceMeta.deviceName,
+        newManufacturer: deviceMeta.manufacturer,
+        newOsVersion: deviceMeta.osVersion,
+        publicKeySpki: deviceMeta.publicKeySpki,
+        publicKeyFingerprint: deviceMeta.publicKeyFingerprint,
+      });
+    }
+    return apiRequest('/devices/replacement-requests', {
+      method: 'POST',
+      body: {
+        reason,
+        newDeviceId: deviceMeta.deviceId,
+        newDeviceName: deviceMeta.deviceName,
+        newManufacturer: deviceMeta.manufacturer,
+        newOsVersion: deviceMeta.osVersion,
+        publicKeySpki: deviceMeta.publicKeySpki,
+        publicKeyFingerprint: deviceMeta.publicKeyFingerprint,
+      },
+    });
+  },
+
+  async reportNetworkChange({ eventKind = 'ip_change', networkType = 'unknown' } = {}) {
+    if (APP_CONFIG.isDirectSupabaseEnabled) {
+      return invokeSupabaseEdgeFunction('network-telemetry', { eventKind, networkType });
+    }
+    return apiRequest('/devices/network-log', {
+      method: 'POST',
+      body: { eventKind, networkType },
+    });
   },
 
   async getSubscriptionStatus() {

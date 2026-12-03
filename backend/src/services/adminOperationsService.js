@@ -323,6 +323,10 @@ export class AdminOperationsService {
       latestSub,
       quizzes,
       exams,
+      activeSessions,
+      replacementRequests,
+      networkLogs,
+      faceAttempts,
     ] = await Promise.all([
       this.store.listSubjects({ board: profile.board }),
       this.store.listAllChapters(),
@@ -336,6 +340,16 @@ export class AdminOperationsService {
       this.store.getLatestSubscription(studentId),
       this.store.listQuizzes({ includeAll: true }),
       this.store.listExams({ includeAll: true }),
+      this.store.listActiveSessionsForUser(studentId),
+      this.store.listDeviceReplacementRequests
+        ? this.store.listDeviceReplacementRequests({ userId: studentId })
+        : [],
+      this.store.listStudentNetworkLogs
+        ? this.store.listStudentNetworkLogs({ userId: studentId, limit: 25 })
+        : [],
+      this.store.listFaceVerificationAttempts
+        ? this.store.listFaceVerificationAttempts({ userId: studentId, limit: 15 })
+        : [],
     ]);
 
     const lessonMap = new Map(lessons.map((l) => [l.id, l]));
@@ -453,7 +467,31 @@ export class AdminOperationsService {
           issuedAt: new Date().toISOString(),
         })),
       subscription: latestSub || { status: 'unpaid', isActive: false },
-      devices,
+      devices: devices.map((d) => ({
+        ...d,
+        keystoreBacked: Boolean(d.keystore_backed),
+        hardwareAttestationLevel: d.hardware_attestation_level || 'software_or_unknown',
+      })),
+      activeSessions: (activeSessions || []).map((s) => ({
+        id: s.id,
+        deviceId: s.device_id,
+        ipAddress: s.ip_address || null,
+        networkType: s.network_type || 'unknown',
+        ipChangeCount: s.ip_change_count || 0,
+        lastActivityAt: s.last_activity_at,
+      })),
+      replacementRequests: replacementRequests || [],
+      networkLogs: networkLogs || [],
+      // Non-biometric metadata outcomes only — ZERO raw photos or vectors exposed
+      faceAttempts: (faceAttempts || []).map((a) => ({
+        id: a.id,
+        attemptType: a.attempt_type,
+        outcome: a.outcome,
+        similarityScore: Number(a.similarity_score || 0),
+        livenessScore: Number(a.liveness_score || 0),
+        failureReason: a.failure_reason || '',
+        createdAt: a.created_at,
+      })),
     };
   }
 
@@ -514,6 +552,46 @@ export class AdminOperationsService {
       ipAddress,
     });
     return { reset: true };
+  }
+
+  async revokeStudentDevice({ admin, studentId, deviceId, reason = 'admin_revoked', ipAddress = null }) {
+    const profile = await this.store.getProfileById(studentId);
+    if (!profile) throw new NotFoundError('Student not found');
+    const device = await this.store.getDeviceById(deviceId);
+    if (!device || device.user_id !== studentId) {
+      throw new NotFoundError('Device not found for student');
+    }
+
+    const nowIso = new Date().toISOString();
+    const updated = await this.store.updateDevice(device.id, {
+      is_active: false,
+      revoked_at: nowIso,
+      revoked_by: admin.id,
+      revocation_reason: reason || 'admin_revoked',
+    });
+    await this.store.revokeSessionsByDevice(studentId, device.id, reason || 'admin_device_revoked');
+    await this.store.logSecurityEvent({
+      user_id: studentId,
+      device_id: device.id,
+      event_type: 'ADMIN_DEVICE_REVOKED',
+      severity: 'high',
+      ip_address: ipAddress,
+      details_json: {
+        adminId: admin.id,
+        adminEmail: admin.email,
+        deviceName: device.device_name,
+        reason,
+      },
+    });
+    await this.adminAuthService.recordAudit({
+      admin,
+      action: 'student.device_revoke',
+      entityType: 'device',
+      entityId: device.id,
+      summary: `Revoked device "${device.device_name}" for ${profile.email} (${reason})`,
+      ipAddress,
+    });
+    return updated;
   }
 
   // ---- 3. Detailed Progress Reports ----

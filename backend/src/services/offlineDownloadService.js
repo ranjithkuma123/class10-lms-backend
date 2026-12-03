@@ -112,6 +112,7 @@ export class OfflineDownloadService {
   signOfflineLease({
     studentId,
     deviceId = '',
+    deviceKeyFingerprint = '',
     lessonId = '*',
     subscriptionExpiresAt = null,
     leaseDays = null,
@@ -128,6 +129,7 @@ export class OfflineDownloadService {
       typ: 'offline_lease',
       uid: studentId,
       dev: deviceId || '',
+      dkf: deviceKeyFingerprint || '',
       lid: lessonId || '*',
       subExp: Number.isFinite(subExpMs) ? Math.floor(subExpMs / 1000) : null,
       iat: iatSec,
@@ -184,21 +186,30 @@ export class OfflineDownloadService {
    * Verifies active device + active subscription and renews the student's time-limited offline lease.
    */
   async refreshOfflineLease({ user, session, device, rawDeviceId = null }) {
+    if (this.config.ENFORCE_MOBILE_OTP_GATE && (user.phone_verified !== true || !user.phone_e164)) {
+      throw new ForbiddenError(
+        'Mobile OTP verification is required to renew offline viewing leases.',
+        'MOBILE_VERIFICATION_REQUIRED'
+      );
+    }
+
+    let verifiedDevice = device;
     if (rawDeviceId) {
-      await this.deviceService.verifyDeviceActive({
+      verifiedDevice = await this.deviceService.verifyDeviceActive({
         userId: user.id,
         rawDeviceId,
         boundDeviceId: session?.device_id,
       });
-    } else if (!device || !device.is_active) {
+    } else if (!verifiedDevice || !verifiedDevice.is_active) {
       throw new ForbiddenError('Device is not registered or active.', 'DEVICE_NOT_REGISTERED');
     }
 
     const subStatus = await this.subscriptionService.assertActiveSubscription(user.id);
-    const deviceId = device?.id || session?.device_id || '';
+    const deviceId = verifiedDevice?.id || session?.device_id || '';
     const offlineLease = this.signOfflineLease({
       studentId: user.id,
       deviceId,
+      deviceKeyFingerprint: verifiedDevice?.public_key_fingerprint || '',
       lessonId: '*',
       subscriptionExpiresAt: subStatus?.expiresAt || subStatus?.expires_at || null,
     });
@@ -232,6 +243,13 @@ export class OfflineDownloadService {
       });
     } else if (!device || !device.is_active) {
       throw new ForbiddenError('Device is not registered or active.', 'DEVICE_NOT_REGISTERED');
+    }
+
+    if (this.config.ENFORCE_MOBILE_OTP_GATE && (user.phone_verified !== true || !user.phone_e164)) {
+      throw new ForbiddenError(
+        'Complete mobile number OTP verification before downloading lessons.',
+        'MOBILE_VERIFICATION_REQUIRED'
+      );
     }
 
     const lesson = await this.store.getLessonById(lessonId);
@@ -637,6 +655,7 @@ export class OfflineDownloadService {
     const offlineLease = this.signOfflineLease({
       studentId: user.id,
       deviceId: deviceId || '',
+      deviceKeyFingerprint: device?.public_key_fingerprint || '',
       lessonId: lesson.id,
       subscriptionExpiresAt: lesson.is_premium
         ? subStatus?.expiresAt || subStatus?.expires_at || null

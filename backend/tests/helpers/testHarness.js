@@ -4,6 +4,7 @@ import { UnauthorizedError, ConflictError } from '../../src/utils/errors.js';
 export function makeTestConfig(overrides = {}) {
   return {
     NODE_ENV: 'test',
+    LMS_ENVIRONMENT: 'test',
     PORT: 4000,
     TRUST_PROXY: 1,
     ALLOWED_ORIGINS: 'https://localhost,http://localhost:5173',
@@ -14,6 +15,7 @@ export function makeTestConfig(overrides = {}) {
     JWT_ACCESS_SECRET: 'test-access-secret-must-be-32-chars-minimum-01',
     JWT_REFRESH_SECRET: 'test-refresh-secret-must-be-32-chars-minimum-02',
     DEVICE_HASH_SECRET: 'test-device-hmac-secret-must-be-32-chars-min-03',
+    OTP_HASH_SALT: 'test-otp-hash-salt-must-be-32-chars-minimum-04',
     JWT_ACCESS_TTL: '15m',
     JWT_REFRESH_TTL_DAYS: 7,
     SUBSCRIPTION_PLAN_CODE: 'CLASS10_ANNUAL_499',
@@ -32,6 +34,12 @@ export function makeTestConfig(overrides = {}) {
     PIKPAK_CLI_PATH: '',
     PUBLIC_API_BASE_URL: '',
     STREAM_TOKEN_TTL_SECONDS: 900,
+    ENFORCE_LOGIN_IDENTITY_CHALLENGE: false,
+    SIM_VERIFICATION_PROVIDER: 'local_test_mock',
+    SIM_CALLBACK_HMAC_SECRET: 'test-sim-callback-hmac-secret-32-chars-min',
+    LOGIN_CHALLENGE_TTL_SECONDS: 600,
+    SIM_CHALLENGE_TTL_SECONDS: 120,
+    FACE_LOGIN_ENFORCEMENT: 'required_if_enrolled',
     ...overrides,
   };
 }
@@ -186,6 +194,26 @@ export class InMemoryDataStore {
     if (!phone) return null;
     const normalized = String(phone).trim();
     return [...this.profiles.values()].find((p) => p.phone === normalized) || null;
+  }
+
+  async getProfileByStudentCode(studentCode) {
+    if (!studentCode) return null;
+    const normalized = String(studentCode).trim().toUpperCase();
+    return (
+      [...this.profiles.values()].find(
+        (p) => p.student_code && String(p.student_code).trim().toUpperCase() === normalized
+      ) || null
+    );
+  }
+
+  async getProfileByEmail(email) {
+    if (!email) return null;
+    const normalized = String(email).trim().toLowerCase();
+    return (
+      [...this.profiles.values()].find(
+        (p) => p.email && String(p.email).trim().toLowerCase() === normalized
+      ) || null
+    );
   }
 
   async createProfile(profile) {

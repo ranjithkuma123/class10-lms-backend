@@ -358,9 +358,10 @@ describe('Phase 2: Complete Registration, Username Uniqueness & 3 Subscription P
     expect(loginRes.body.data.subscription.status).toBe('expired');
     expect(loginRes.body.data.subscription.isActive).toBe(false);
 
+    const freshExpToken = loginRes.body.data.tokens.accessToken;
     const expPlay = await request(app)
       .post('/api/v1/playback/authorize')
-      .set('Authorization', `Bearer ${expToken}`)
+      .set('Authorization', `Bearer ${freshExpToken}`)
       .send({ lessonId: paidLessonId, deviceId: 'device-expired-check-1' });
     expect(expPlay.status).toBe(403);
     expect(expPlay.body.error.code).toBe('SUBSCRIPTION_EXPIRED');

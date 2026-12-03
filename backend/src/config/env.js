@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  LMS_ENVIRONMENT: z.enum(['development', 'test', 'staging', 'production']).optional(),
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
   TRUST_PROXY: z.coerce.number().int().min(0).default(1),
   ALLOWED_ORIGINS: z
@@ -80,6 +81,54 @@ const envSchema = z.object({
   FRENZINE_JOB_TIMEOUT_SECONDS: z.coerce.number().int().min(30).max(1800).default(600),
   FRENZINE_MAX_CONCURRENT_JOBS: z.coerce.number().int().min(1).max(5).default(2),
   OFFLINE_DISK_MIN_FREE_BYTES: z.coerce.number().int().min(0).default(50 * 1024 * 1024),
+
+  // Student Identity & Mobile OTP Verification Controls
+  OTP_PROVIDER: z
+    .enum(['local_test_sandbox', 'supabase_phone', 'msg91', 'twilio'])
+    .optional(),
+  OTP_HASH_SALT: z.string().optional().default(''),
+  ALLOW_SANDBOX_OTP_IN_PROD: z.preprocess(
+    (v) => String(v || '').toLowerCase() === 'true',
+    z.boolean().default(false)
+  ),
+  ENFORCE_MOBILE_OTP_GATE: z.preprocess(
+    (v) => (v === undefined ? undefined : String(v).toLowerCase() === 'true'),
+    z.boolean().optional()
+  ),
+  ENFORCE_STRICT_DEVICE_HEADER: z.preprocess(
+    (v) => (v === undefined ? undefined : String(v).toLowerCase() === 'true'),
+    z.boolean().optional()
+  ),
+  MSG91_AUTH_KEY: z.string().optional().default(''),
+  MSG91_TEMPLATE_ID: z.string().optional().default(''),
+  TWILIO_ACCOUNT_SID: z.string().optional().default(''),
+  TWILIO_AUTH_TOKEN: z.string().optional().default(''),
+  TWILIO_FROM_NUMBER: z.string().optional().default(''),
+
+  // Integrated Login Challenge, SIM Verification & Face Auth Enforcement
+  ENFORCE_LOGIN_IDENTITY_CHALLENGE: z.preprocess(
+    (v) => (v === undefined ? undefined : String(v).toLowerCase() === 'true'),
+    z.boolean().optional()
+  ),
+  SIM_VERIFICATION_PROVIDER: z
+    .enum(['none', 'camara_gateway', 'vonage_sna', 'local_test_mock'])
+    .default('none'),
+  SIM_CALLBACK_HMAC_SECRET: z.string().optional().default(''),
+  CAMARA_API_BASE_URL: z.string().optional().default(''),
+  CAMARA_TOKEN_URL: z.string().optional().default(''),
+  CAMARA_VERIFY_URL: z.string().optional().default(''),
+  CAMARA_CLIENT_ID: z.string().optional().default(''),
+  CAMARA_CLIENT_SECRET: z.string().optional().default(''),
+  CAMARA_WEBHOOK_SECRET: z.string().optional().default(''),
+  VONAGE_APPLICATION_ID: z.string().optional().default(''),
+  VONAGE_API_KEY: z.string().optional().default(''),
+  VONAGE_API_SECRET: z.string().optional().default(''),
+  VONAGE_WEBHOOK_SECRET: z.string().optional().default(''),
+  LOGIN_CHALLENGE_TTL_SECONDS: z.coerce.number().int().min(120).max(1800).default(600),
+  SIM_CHALLENGE_TTL_SECONDS: z.coerce.number().int().min(30).max(600).default(120),
+  FACE_LOGIN_ENFORCEMENT: z
+    .enum(['required_if_enrolled', 'always_required', 'optional'])
+    .default('required_if_enrolled'),
 });
 
 function normalizeInternalHttpUrl(raw) {
@@ -98,6 +147,46 @@ export function loadEnv(rawEnv = process.env) {
   }
 
   const data = parsed.data;
+  const resolvedLmsEnvironment =
+    data.LMS_ENVIRONMENT ||
+    (data.NODE_ENV === 'production' ? 'production' : data.NODE_ENV);
+  const explicitOtpProvider =
+    rawEnv.OTP_PROVIDER !== undefined && String(rawEnv.OTP_PROVIDER).trim() !== ''
+      ? data.OTP_PROVIDER
+      : undefined;
+  const resolvedOtpProvider =
+    explicitOtpProvider ||
+    (resolvedLmsEnvironment === 'production' ? 'msg91' : 'local_test_sandbox');
+  const trimmedOtpSalt = String(data.OTP_HASH_SALT || '').trim();
+
+  if (trimmedOtpSalt && trimmedOtpSalt.length < 32) {
+    throw new Error(
+      'Invalid backend environment configuration: OTP_HASH_SALT must be at least 32 characters'
+    );
+  }
+  if (resolvedLmsEnvironment === 'staging' && trimmedOtpSalt.length < 32) {
+    throw new Error(
+      'Invalid backend environment configuration: OTP_HASH_SALT (min 32 chars) is required in staging'
+    );
+  }
+  if (resolvedLmsEnvironment === 'production') {
+    if (explicitOtpProvider === 'local_test_sandbox') {
+      throw new Error(
+        'Invalid backend environment configuration: OTP_PROVIDER=local_test_sandbox is forbidden in production'
+      );
+    }
+    if (data.ALLOW_SANDBOX_OTP_IN_PROD) {
+      throw new Error(
+        'Invalid backend environment configuration: ALLOW_SANDBOX_OTP_IN_PROD is forbidden in production; use LMS_ENVIRONMENT=staging for sandbox testing'
+      );
+    }
+    if (data.SIM_VERIFICATION_PROVIDER === 'local_test_mock') {
+      throw new Error(
+        'Invalid backend environment configuration: SIM_VERIFICATION_PROVIDER=local_test_mock is forbidden in production'
+      );
+    }
+  }
+
   const root = String(data.VIDEO_STORAGE_ROOT || '').trim().replace(/[\\/]+$/, '');
   const hasExplicitAllowedOrigins =
     rawEnv.ALLOWED_ORIGINS !== undefined && String(rawEnv.ALLOWED_ORIGINS).trim() !== '';
@@ -108,6 +197,22 @@ export function loadEnv(rawEnv = process.env) {
 
   return {
     ...data,
+    LMS_ENVIRONMENT: resolvedLmsEnvironment,
+    OTP_PROVIDER: resolvedOtpProvider,
+    OTP_HASH_SALT: trimmedOtpSalt,
+    ALLOW_SANDBOX_OTP_IN_PROD: false,
+    ENFORCE_MOBILE_OTP_GATE:
+      data.ENFORCE_MOBILE_OTP_GATE !== undefined
+        ? data.ENFORCE_MOBILE_OTP_GATE
+        : data.NODE_ENV === 'production',
+    ENFORCE_STRICT_DEVICE_HEADER:
+      data.ENFORCE_STRICT_DEVICE_HEADER !== undefined
+        ? data.ENFORCE_STRICT_DEVICE_HEADER
+        : data.NODE_ENV === 'production',
+    ENFORCE_LOGIN_IDENTITY_CHALLENGE:
+      data.ENFORCE_LOGIN_IDENTITY_CHALLENGE !== undefined
+        ? data.ENFORCE_LOGIN_IDENTITY_CHALLENGE
+        : resolvedLmsEnvironment === 'production' || resolvedLmsEnvironment === 'staging',
     OFFLINE_VIDEO_STORAGE_DIR:
       data.OFFLINE_VIDEO_STORAGE_DIR || (root ? `${root}/offline_videos` : ''),
     OFFLINE_VIDEO_TEMP_DIR:

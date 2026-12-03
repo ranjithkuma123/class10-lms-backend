@@ -19,6 +19,11 @@ const DEFAULT_VIDEO_SECURITY = {
 export function AppConfigPage() {
   const [config, setConfig] = useState(null);
   const [securityEvents, setSecurityEvents] = useState([]);
+  const [securityOverview, setSecurityOverview] = useState({
+    replacementRequests: [],
+    flaggedNetworkLogs: [],
+    faceVerificationAttempts: [],
+  });
   const [msg, setMsg] = useState('');
 
   const loadSecurityEvents = () => {
@@ -26,6 +31,19 @@ export function AppConfigPage() {
       .listSecurityEvents({ limit: 40 })
       .then((res) => setSecurityEvents(res.items || []))
       .catch(() => setSecurityEvents([]));
+    adminApi
+      .getSecurityOverview()
+      .then((ov) => setSecurityOverview(ov || { replacementRequests: [], flaggedNetworkLogs: [], faceVerificationAttempts: [] }))
+      .catch(() => {});
+  };
+
+  const handleQueueDecision = async (requestId, decision) => {
+    await adminApi.decideDeviceReplacement(requestId, {
+      decision,
+      reviewNotes: `Decided from Security Queue (${decision})`,
+    });
+    setMsg(`Device replacement request ${decision}.`);
+    loadSecurityEvents();
   };
 
   useEffect(() => {
@@ -285,6 +303,73 @@ export function AppConfigPage() {
               )}
             </tbody>
           </table>
+        </div>
+      </div>
+
+      {/* Anti-Account-Sharing: Pending Device Replacement Requests & IP Anomaly Queue */}
+      <div className="card-panel overflow-hidden mt-6">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
+          <div>
+            <h3 className="text-sm font-extrabold text-[#172554]">
+              Device Replacement Queue &amp; Suspicious Network Observations
+            </h3>
+            <p className="text-xs text-slate-500">
+              Review student device change requests (OTP &amp; old-device context) and flagged rapid IP anomalies without auto-blocking hotspots.
+            </p>
+          </div>
+          <button type="button" onClick={loadSecurityEvents} className="btn-secondary text-xs px-3 py-1.5 inline-flex items-center gap-1.5">
+            <RefreshCw className="w-3.5 h-3.5" /> Refresh Queue
+          </button>
+        </div>
+
+        <div className="p-5 space-y-4">
+          {(securityOverview.replacementRequests || []).length === 0 ? (
+            <div className="text-xs text-slate-400">No device replacement requests recorded yet.</div>
+          ) : (
+            <div className="space-y-2">
+              {securityOverview.replacementRequests.map((reqItem) => (
+                <div key={reqItem.id} className="flex flex-wrap items-center justify-between gap-3 border border-slate-100 rounded-lg p-3 text-xs">
+                  <div>
+                    <div className="font-bold text-[#172554]">
+                      {reqItem.studentName} ({reqItem.studentEmail}) · {reqItem.status.toUpperCase()}
+                    </div>
+                    <div className="text-slate-600">
+                      Old: {reqItem.oldDeviceName || 'None'} -&gt; New: {reqItem.newDeviceName} · Reason: {reqItem.reason}
+                    </div>
+                    <div className="text-[11px] text-slate-400">
+                      OTP Verified: {reqItem.otpVerified ? 'Yes' : 'No'} · Submitted {new Date(reqItem.createdAt).toLocaleString('en-IN')}
+                    </div>
+                  </div>
+                  {reqItem.status === 'pending' && (
+                    <div className="flex gap-2">
+                      <button type="button" onClick={() => handleQueueDecision(reqItem.id, 'approved')} className="btn-primary text-xs px-3 py-1">
+                        Approve
+                      </button>
+                      <button type="button" onClick={() => handleQueueDecision(reqItem.id, 'rejected')} className="btn-secondary text-xs px-3 py-1 text-red-600">
+                        Reject
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {(securityOverview.flaggedNetworkLogs || []).length > 0 && (
+            <div className="pt-3 border-t border-slate-100">
+              <h4 className="text-xs font-bold uppercase text-slate-500 mb-2">
+                Flagged Rapid Multi-IP Observations (Manual Review)
+              </h4>
+              <div className="space-y-1 text-xs text-slate-600">
+                {securityOverview.flaggedNetworkLogs.slice(0, 10).map((nl) => (
+                  <div key={nl.id} className="flex justify-between border-b border-slate-50 py-1">
+                    <span>User {nl.user_id} · IP {nl.ip_address} ({nl.network_type})</span>
+                    <span className="text-amber-700 font-semibold">{nl.flag_reason}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </AdminLayout>

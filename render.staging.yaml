@@ -30,6 +30,8 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      - key: LMS_ENVIRONMENT
+        value: staging
       - key: PORT
         value: "10000"
       - key: TRUST_PROXY
@@ -52,6 +54,14 @@ services:
         sync: false
       - key: DEVICE_HASH_SECRET
         sync: false
+      - key: OTP_HASH_SALT
+        sync: false
+      - key: OTP_PROVIDER
+        value: local_test_sandbox
+      - key: ENFORCE_MOBILE_OTP_GATE
+        value: "true"
+      - key: ENFORCE_STRICT_DEVICE_HEADER
+        value: "true"
       - key: JWT_ACCESS_TTL
         value: 15m
       - key: JWT_REFRESH_TTL_DAYS

@@ -9,6 +9,7 @@ import {
 
 describe('Phase 1: Auth, Session Revocation & Device Limits', () => {
   let app;
+  let services;
   let store;
   let authProvider;
   let config;
@@ -35,7 +36,7 @@ describe('Phase 1: Auth, Session Revocation & Device Limits', () => {
     config = makeTestConfig({ MAX_DEVICES_PER_STUDENT: 1 });
     store = new InMemoryDataStore();
     authProvider = new InMemoryAuthProvider();
-    ({ app } = createApp({ config, store, authProvider, disableRateLimit: true }));
+    ({ app, services } = createApp({ config, store, authProvider, disableRateLimit: true }));
   });
 
   it('health endpoint responds with ok', async () => {
@@ -95,7 +96,7 @@ describe('Phase 1: Auth, Session Revocation & Device Limits', () => {
     expect(bad.body.error.code).toBe('INVALID_CREDENTIALS');
   });
 
-  it('enforces MAX_DEVICES_PER_STUDENT=1 and permits login after revoking old device', async () => {
+  it('enforces MAX_DEVICES_PER_STUDENT=1, blocks student self-revoke, and permits login after admin revocation', async () => {
     const reg = await request(app).post('/api/v1/auth/register').send({
       email: 'suresh.ap@example.com',
       password: 'Password1234',
@@ -104,6 +105,7 @@ describe('Phase 1: Auth, Session Revocation & Device Limits', () => {
       device: deviceA,
     });
     const tokenA = reg.body.data.tokens.accessToken;
+    const userId = reg.body.data.user.id;
     const deviceAId = reg.body.data.device.id;
 
     // Second device blocked by device cap
@@ -116,11 +118,20 @@ describe('Phase 1: Auth, Session Revocation & Device Limits', () => {
     expect(blocked.body.error.code).toBe('DEVICE_LIMIT_REACHED');
     expect(store.securityEvents.some((e) => e.event_type === 'DEVICE_LIMIT_EXCEEDED')).toBe(true);
 
-    // Revoke device A
-    const revokeRes = await request(app)
+    // Student self-revocation must be rejected
+    const selfRevokeRes = await request(app)
       .delete(`/api/v1/devices/${deviceAId}`)
       .set('Authorization', `Bearer ${tokenA}`);
-    expect(revokeRes.status).toBe(200);
+    expect(selfRevokeRes.status).toBe(403);
+    expect(selfRevokeRes.body.error.code).toBe('DEVICE_SELF_REVOKE_DISABLED');
+
+    // Admin revokes device A
+    await services.deviceService.revokeDeviceByAdmin({
+      adminId: '00000000-0000-4000-8000-000000000001',
+      userId,
+      deviceId: deviceAId,
+      reason: 'lost_device_replacement',
+    });
 
     // Token A must immediately stop working after device A is revoked
     const staleMe = await request(app)
@@ -128,7 +139,16 @@ describe('Phase 1: Auth, Session Revocation & Device Limits', () => {
       .set('Authorization', `Bearer ${tokenA}`);
     expect(staleMe.status).toBe(401);
 
-    // Device B can now register & log in cleanly
+    // Revoked device A must NOT self-reactivate
+    const rebindOld = await request(app).post('/api/v1/auth/login').send({
+      email: 'suresh.ap@example.com',
+      password: 'Password1234',
+      device: deviceA,
+    });
+    expect(rebindOld.status).toBe(403);
+    expect(rebindOld.body.error.code).toBe('DEVICE_REVOKED_REPLACEMENT_REQUIRED');
+
+    // Device B can now register & log in cleanly after admin revocation
     const loginB = await request(app).post('/api/v1/auth/login').send({
       email: 'suresh.ap@example.com',
       password: 'Password1234',

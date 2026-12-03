@@ -6,7 +6,12 @@ const selectPlanSchema = z.object({
   planCode: z.string().trim().min(3).max(64),
 });
 
-export function createSubscriptionRoutes({ subscriptionService, paymentService, requireAuth }) {
+export function createSubscriptionRoutes({
+  subscriptionService,
+  paymentService,
+  mobileVerificationService = null,
+  requireAuth,
+}) {
   const router = Router();
 
   router.get('/plans', requireAuth, async (_req, res, next) => {
@@ -33,6 +38,9 @@ export function createSubscriptionRoutes({ subscriptionService, paymentService, 
     validate({ body: selectPlanSchema }),
     async (req, res, next) => {
       try {
+        if (mobileVerificationService) {
+          mobileVerificationService.assertMobileVerifiedIfRequired(req.user);
+        }
         const result = await subscriptionService.selectPendingPlan({
           userId: req.user.id,
           planCode: req.body.planCode,

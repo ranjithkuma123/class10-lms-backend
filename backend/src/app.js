@@ -35,6 +35,19 @@ import {
   createStudentVideoQuizRoutes,
 } from './routes/gamifiedQuiz.routes.js';
 import { ensureOfflineDownloadStoreSupport } from './repositories/offlineDownloadStoreExtension.js';
+import { ensureMobileSecurityStoreSupport } from './repositories/mobileSecurityStoreExtension.js';
+import { MobileVerificationService } from './services/mobileVerificationService.js';
+import { DeviceReplacementService } from './services/deviceReplacementService.js';
+import { FaceVerificationService } from './services/faceVerificationService.js';
+import { createFaceRoutes } from './routes/face.routes.js';
+import { IdentityAuditService } from './services/identityAuditService.js';
+import { LoginChallengeService } from './services/loginChallengeService.js';
+import { SimVerificationService } from './services/simVerificationService.js';
+import { FaceAuthenticationService } from './services/faceAuthenticationService.js';
+import { DeviceBindingService } from './services/deviceBindingService.js';
+import { SubscriptionValidationService } from './services/subscriptionValidationService.js';
+import { StudentLoginService } from './services/studentLoginService.js';
+import { createStudentAuthRoutes } from './routes/studentAuth.routes.js';
 import { FfmpegProcessor } from './services/ffmpegProcessor.js';
 import {
   DEFAULT_OFFLINE_TEMP_DIR,
@@ -56,6 +69,7 @@ export function createApp({
   paymentGateway = null,
   integrityProvider = null,
   videoProvider = undefined,
+  simProvider = null,
   videoImportWorkerClient = null,
   videoImportDnsLookup = null,
   disableRateLimit = false,
@@ -63,6 +77,7 @@ export function createApp({
   ensureAdminStoreSupport(store);
   ensureGamificationStoreSupport(store);
   ensureOfflineDownloadStoreSupport(store);
+  ensureMobileSecurityStoreSupport(store);
   const app = express();
 
   applySecurityMiddleware(app, config);
@@ -103,8 +118,49 @@ export function createApp({
     videoProvider !== undefined ? videoProvider : createVideoProvider({ config });
 
   const deviceService = new DeviceService({ store, config });
+  const deviceReplacementService = new DeviceReplacementService({ store, config });
+  const mobileVerificationService = new MobileVerificationService({ store, config });
+  const faceVerificationService = new FaceVerificationService({ store, config });
   const authService = new AuthService({ store, authProvider, deviceService, config });
   const subscriptionService = new SubscriptionService({ store });
+  const identityAuditService = new IdentityAuditService({ store });
+  const loginChallengeService = new LoginChallengeService({ store, config });
+  const simVerificationService = new SimVerificationService({
+    store,
+    config,
+    simProvider,
+    mobileVerificationService,
+    loginChallengeService,
+    identityAuditService,
+  });
+  const faceAuthenticationService = new FaceAuthenticationService({
+    store,
+    faceVerificationService,
+    loginChallengeService,
+    identityAuditService,
+    config,
+  });
+  const deviceBindingService = new DeviceBindingService({
+    store,
+    deviceService,
+    loginChallengeService,
+    identityAuditService,
+    config,
+  });
+  const subscriptionValidationService = new SubscriptionValidationService({ store });
+  const studentLoginService = new StudentLoginService({
+    store,
+    authProvider,
+    authService,
+    loginChallengeService,
+    simVerificationService,
+    faceAuthenticationService,
+    deviceBindingService,
+    subscriptionValidationService,
+    identityAuditService,
+    mobileVerificationService,
+    config,
+  });
   const paymentService = new PaymentService({ store, paymentGateway, config });
   const integrityService = integrityProvider
     ? new IntegrityService({ store, integrityProvider, config })
@@ -128,17 +184,62 @@ export function createApp({
 
   app.use('/api/v1', createHealthRoutes());
   app.use(
-    '/api/v1/auth',
-    createAuthRoutes({ authService, store, requireAuth, authLimiter: limiters.authLimiter })
+    '/api/v1/auth/face',
+    createFaceRoutes({
+      faceVerificationService,
+      requireAuth,
+      authLimiter: limiters.authLimiter,
+    })
   );
-  app.use('/api/v1/devices', createDeviceRoutes({ deviceService, requireAuth }));
+  app.use(
+    '/api/v1/student/auth',
+    createStudentAuthRoutes({
+      store,
+      studentLoginService,
+      simVerificationService,
+      faceAuthenticationService,
+      deviceBindingService,
+      loginChallengeService,
+      authLimiter: limiters.authLimiter,
+    })
+  );
+  app.use(
+    '/api/v1/auth',
+    createAuthRoutes({
+      authService,
+      mobileVerificationService,
+      studentLoginService,
+      config,
+      store,
+      requireAuth,
+      authLimiter: limiters.authLimiter,
+    })
+  );
+  app.use(
+    '/api/v1/devices',
+    createDeviceRoutes({
+      deviceService,
+      deviceReplacementService,
+      requireAuth,
+    })
+  );
   app.use(
     '/api/v1/subscriptions',
-    createSubscriptionRoutes({ subscriptionService, paymentService, requireAuth })
+    createSubscriptionRoutes({
+      subscriptionService,
+      paymentService,
+      mobileVerificationService,
+      requireAuth,
+    })
   );
   app.use(
     '/api/v1/payments',
-    createPaymentRoutes({ paymentService, requireAuth, paymentLimiter: limiters.paymentLimiter })
+    createPaymentRoutes({
+      paymentService,
+      mobileVerificationService,
+      requireAuth,
+      paymentLimiter: limiters.paymentLimiter,
+    })
   );
   app.use(
     '/api/v1/curriculum',
@@ -181,6 +282,7 @@ export function createApp({
     adminAuthService,
     curriculumService,
   });
+  deviceReplacementService.adminAuthService = adminAuthService;
   const studentDynamicService = new StudentDynamicService({
     store,
     subscriptionService,
@@ -195,6 +297,7 @@ export function createApp({
       adminCmsService,
       assessmentService,
       adminOperationsService,
+      deviceReplacementService,
       videoSyncService,
       requireAdmin,
       requirePermission,
@@ -317,6 +420,15 @@ export function createApp({
     services: {
       authService,
       deviceService,
+      deviceReplacementService,
+      faceVerificationService,
+      identityAuditService,
+      loginChallengeService,
+      simVerificationService,
+      faceAuthenticationService,
+      deviceBindingService,
+      subscriptionValidationService,
+      studentLoginService,
       subscriptionService,
       paymentService,
       integrityService,

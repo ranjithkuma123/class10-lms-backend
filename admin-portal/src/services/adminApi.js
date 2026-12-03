@@ -60,6 +60,14 @@ export const adminApi = {
   updateStudent: (id, patch) => req(`/students/${id}`, { method: 'PATCH', body: patch }),
   resetStudentPassword: (id, newPassword) =>
     req(`/students/${id}/reset-password`, { method: 'POST', body: { newPassword } }),
+  revokeStudentDevice: (studentId, deviceId, reason = 'admin_revoked') =>
+    req(`/students/${studentId}/devices/${deviceId}/revoke`, { method: 'POST', body: { reason } }),
+  getSecurityOverview: () => req('/security-overview'),
+  decideDeviceReplacement: (requestId, { decision, reviewNotes = '' }) =>
+    req(`/device-replacements/${requestId}/decide`, {
+      method: 'POST',
+      body: { decision, reviewNotes },
+    }),
 
   // Academic Structure
   listBoards: () => req('/boards'),

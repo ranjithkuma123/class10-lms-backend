@@ -8,6 +8,8 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import org.json.JSONObject
 import java.io.File
+import java.security.KeyStore
+import java.security.MessageDigest
 
 /**
  * Pure domain state model for verified offline video records.
@@ -215,6 +217,18 @@ class OfflineVideoVault(context: Context) {
     private fun clockWatermarkKey(studentId: String): String =
         "clock_${studentNamespace(studentId)}"
 
+    private fun currentHardwareDeviceFingerprint(): String {
+        return try {
+            val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            val entry = ks.getEntry("class10_lms_device_identity_ecdsa_v1", null) as? KeyStore.PrivateKeyEntry
+                ?: return ""
+            val spki = entry.certificate.publicKey.encoded
+            MessageDigest.getInstance("SHA-256").digest(spki).joinToString("") { "%02x".format(it) }
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
     /**
      * Persists a server-signed, device-bound offline authorization lease inside Keystore-backed
      * EncryptedSharedPreferences (never student-editable plaintext storage).
@@ -223,13 +237,18 @@ class OfflineVideoVault(context: Context) {
         studentId: String,
         leaseToken: String,
         leaseExpiresAtEpochMs: Long,
-        subscriptionExpiresAtEpochMs: Long = 0L
+        subscriptionExpiresAtEpochMs: Long = 0L,
+        boundKeyFingerprint: String = ""
     ) {
         val now = System.currentTimeMillis()
+        val resolvedFingerprint = boundKeyFingerprint.ifBlank { currentHardwareDeviceFingerprint() }
         val obj = JSONObject().apply {
             put("leaseToken", leaseToken)
             put("leaseExpiresAtEpochMs", leaseExpiresAtEpochMs)
             put("subscriptionExpiresAtEpochMs", subscriptionExpiresAtEpochMs)
+            if (resolvedFingerprint.isNotBlank()) {
+                put("boundKeyFingerprint", resolvedFingerprint)
+            }
             put("updatedAtEpochMs", now)
         }
         val prevClock = prefs.getLong(clockWatermarkKey(studentId), 0L)
@@ -259,14 +278,26 @@ class OfflineVideoVault(context: Context) {
         val record = getRecord(studentId, lessonId)
         val recordLeaseExp = record?.offlineLeaseExpiresAtEpochMs ?: 0L
         val studentLeaseRaw = prefs.getString(leasePrefKey(studentId), null)
-        val studentLeaseExp = if (!studentLeaseRaw.isNullOrBlank()) {
+        var studentLeaseExp = 0L
+        var boundKeyFingerprint = ""
+        var leaseToken = ""
+        if (!studentLeaseRaw.isNullOrBlank()) {
             try {
-                JSONObject(studentLeaseRaw).optLong("leaseExpiresAtEpochMs", 0L)
+                val parsed = JSONObject(studentLeaseRaw)
+                studentLeaseExp = parsed.optLong("leaseExpiresAtEpochMs", 0L)
+                boundKeyFingerprint = parsed.optString("boundKeyFingerprint", "")
+                leaseToken = parsed.optString("leaseToken", "")
             } catch (_: Exception) {
-                0L
+                studentLeaseExp = 0L
             }
-        } else {
-            0L
+        }
+
+        if (leaseToken == "revoked") {
+            return false to "Offline access on this device was revoked. Please sign in again."
+        }
+        val activeHwFp = currentHardwareDeviceFingerprint()
+        if (boundKeyFingerprint.isNotBlank() && activeHwFp.isNotBlank() && boundKeyFingerprint != activeHwFp) {
+            return false to "Offline video vault is locked to a different registered Android Keystore identity."
         }
 
         val effectiveExp = when {
@@ -497,6 +528,10 @@ class OfflineVideoVault(context: Context) {
     }
 
     fun openDecryptionCredentials(studentId: String, lessonId: String): DecryptionCredentials {
+        val (leaseValid, leaseReason) = checkOfflineLeaseValid(studentId, lessonId)
+        if (!leaseValid) {
+            throw SecurityException(leaseReason.ifBlank { "Offline viewing license is invalid or revoked." })
+        }
         val verified = verifyRecord(studentId, lessonId, deepVerifyChecksum = false)
             ?: throw IllegalStateException("Offline lesson download record not found.")
         if (verified.status != STATUS_DOWNLOADED) {

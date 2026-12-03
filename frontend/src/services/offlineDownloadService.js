@@ -707,8 +707,21 @@ export const offlineDownloadService = {
     } catch (err) {
       const code = String(err?.code || '');
       if (
+        (err?.status === 401 || err?.status === 403) &&
+        [
+          'DEVICE_REVOKED',
+          'DEVICE_NOT_REGISTERED',
+          'DEVICE_SESSION_MISMATCH',
+          'DEVICE_KEY_MISMATCH',
+          'SESSION_REVOKED',
+          'ACCOUNT_DISABLED',
+        ].includes(code)
+      ) {
+        await this.clearDownloadsOnLogout({ studentId }).catch(() => {});
+        await this.expireLocalOfflineLease({ studentId });
+      } else if (
         err?.status === 403 &&
-        (code.startsWith('SUBSCRIPTION_') || code === 'PAYMENT_UNVERIFIED' || code === 'DEVICE_REVOKED')
+        (code.startsWith('SUBSCRIPTION_') || code === 'PAYMENT_UNVERIFIED')
       ) {
         await this.expireLocalOfflineLease({ studentId });
       }

@@ -71,6 +71,7 @@ class MainActivity : BridgeActivity() {
         enforceSecureWindow()
         // Register native security, Play Integrity, Own Media3 ExoPlayer & Offline Download plugins before bridge init
         registerPlugin(Class10SecurityPlugin::class.java)
+        registerPlugin(Class10FaceAuthPlugin::class.java)
         registerPlugin(Class10MediaPlayerPlugin::class.java)
         registerPlugin(Class10OfflineDownloadPlugin::class.java)
         super.onCreate(savedInstanceState)

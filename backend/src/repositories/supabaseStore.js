@@ -50,6 +50,30 @@ export class SupabaseDataStore {
     return data;
   }
 
+  async getProfileByStudentCode(studentCode) {
+    if (!studentCode) return null;
+    const normalized = String(studentCode).trim().toUpperCase();
+    const { data, error } = await this.db
+      .from('profiles')
+      .select('*')
+      .ilike('student_code', normalized)
+      .maybeSingle();
+    throwIfError(error, 'getProfileByStudentCode');
+    return data;
+  }
+
+  async getProfileByEmail(email) {
+    if (!email) return null;
+    const normalized = String(email).trim().toLowerCase();
+    const { data, error } = await this.db
+      .from('profiles')
+      .select('*')
+      .ilike('email', normalized)
+      .maybeSingle();
+    throwIfError(error, 'getProfileByEmail');
+    return data;
+  }
+
   async createProfile(profile) {
     const { data, error } = await this.db
       .from('profiles')

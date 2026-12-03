@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { validate } from '../middleware/validate.js';
+import { ForbiddenError } from '../utils/errors.js';
 import { formatStudentProfileDto } from '../services/authService.js';
 import { buildSubscriptionSummary } from '../services/paymentService.js';
 
@@ -14,6 +15,12 @@ const deviceSchema = z.object({
   osVersion: z.string().max(40).optional(),
   appVersion: z.string().max(32).optional(),
   platform: z.enum(['android', 'web']).default('android'),
+  publicKeySpki: z.string().min(40).max(1024).optional(),
+  publicKeyFingerprint: z.string().regex(/^[a-fA-F0-9]{64}$/).optional(),
+  keystoreBacked: z.boolean().optional(),
+  hardwareAttestationLevel: z
+    .enum(['strongbox', 'tee', 'software_or_unknown', 'web_ephemeral'])
+    .optional(),
 });
 
 const registerSchema = z
@@ -67,6 +74,7 @@ const loginSchema = z.object({
   email: z.string().trim().min(3, 'Email or username is required').max(150),
   password: z.string().min(1, 'Password is required'),
   device: deviceSchema,
+  useChallengeFlow: z.boolean().optional(),
 });
 
 const refreshSchema = z.object({
@@ -92,7 +100,32 @@ const logoutSchema = z.object({
   allDevices: z.boolean().optional().default(false),
 });
 
-export function createAuthRoutes({ authService, store, requireAuth, authLimiter }) {
+const sendOtpSchema = z.object({
+  phone: z.string().trim().min(8).max(20),
+  purpose: z
+    .enum(['signup', 'profile_phone_change', 'device_replacement', 'login_step_up'])
+    .optional()
+    .default('signup'),
+});
+
+const verifyOtpSchema = z.object({
+  phone: z.string().trim().min(8).max(20),
+  otp: z.string().trim().regex(/^[0-9]{6}$/, 'OTP must be a 6-digit code'),
+  purpose: z
+    .enum(['signup', 'profile_phone_change', 'device_replacement', 'login_step_up'])
+    .optional()
+    .default('signup'),
+});
+
+export function createAuthRoutes({
+  authService,
+  mobileVerificationService = null,
+  studentLoginService = null,
+  config = {},
+  store,
+  requireAuth,
+  authLimiter,
+}) {
   const router = Router();
 
   router.get(
@@ -158,6 +191,19 @@ export function createAuthRoutes({ authService, store, requireAuth, authLimiter 
     validate({ body: loginSchema }),
     async (req, res, next) => {
       try {
+        if (
+          studentLoginService &&
+          (config.ENFORCE_LOGIN_IDENTITY_CHALLENGE || req.body.useChallengeFlow === true)
+        ) {
+          const challengeResult = await studentLoginService.startLogin({
+            identifier: req.body.email,
+            password: req.body.password,
+            device: req.body.device,
+            ipAddress: req.ip,
+          });
+          return res.json({ success: true, data: challengeResult });
+        }
+
         const result = await authService.login({
           ...req.body,
           ipAddress: req.ip,
@@ -179,6 +225,7 @@ export function createAuthRoutes({ authService, store, requireAuth, authLimiter 
         const tokens = await authService.refresh({
           refreshToken: req.body.refreshToken,
           rawDeviceId: req.body.deviceId || req.get('x-device-id'),
+          publicKeyFingerprint: req.get('x-device-key-fingerprint') || null,
           ipAddress: req.ip,
         });
         res.json({ success: true, data: { tokens } });
@@ -187,6 +234,21 @@ export function createAuthRoutes({ authService, store, requireAuth, authLimiter 
       }
     }
   );
+
+  router.post('/session/heartbeat', requireAuth, async (req, res, next) => {
+    try {
+      const data = await authService.sessionHeartbeat({
+        userId: req.user.id,
+        session: req.session,
+        device: req.device,
+        ipAddress: req.ip,
+        networkType: req.body?.networkType || req.get('x-network-type') || 'unknown',
+      });
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  });
 
   router.post(
     '/logout',
@@ -224,15 +286,75 @@ export function createAuthRoutes({ authService, store, requireAuth, authLimiter 
     }
   });
 
+  router.post(
+    '/otp/send',
+    requireAuth,
+    authLimiter,
+    validate({ body: sendOtpSchema }),
+    async (req, res, next) => {
+      try {
+        const result = await mobileVerificationService.sendOtp({
+          userId: req.user.id,
+          rawPhone: req.body.phone,
+          purpose: req.body.purpose,
+          ipAddress: req.ip,
+        });
+        res.json({ success: true, data: result });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  router.post(
+    '/otp/verify',
+    requireAuth,
+    authLimiter,
+    validate({ body: verifyOtpSchema }),
+    async (req, res, next) => {
+      try {
+        const result = await mobileVerificationService.verifyOtp({
+          userId: req.user.id,
+          rawPhone: req.body.phone,
+          otp: req.body.otp,
+          purpose: req.body.purpose,
+          ipAddress: req.ip,
+        });
+        res.json({
+          success: true,
+          data: {
+            verified: result.verified,
+            phoneE164: result.phoneE164,
+            phoneVerifiedAt: result.phoneVerifiedAt,
+            verificationMethod: result.verificationMethod,
+            simPresenceVerified: result.simPresenceVerified,
+            user: formatStudentProfileDto(result.profile),
+          },
+        });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
   router.patch(
     '/me',
     requireAuth,
     validate({ body: updateProfileSchema }),
     async (req, res, next) => {
       try {
+        if (
+          req.body.phone !== undefined &&
+          req.body.phone !== req.user.phone &&
+          req.body.phone !== req.user.phone_e164
+        ) {
+          throw new ForbiddenError(
+            'Changing your registered mobile number requires OTP verification.',
+            'PHONE_CHANGE_REQUIRES_OTP'
+          );
+        }
         const patch = {};
         if (req.body.fullName !== undefined) patch.full_name = req.body.fullName.trim();
-        if (req.body.phone !== undefined) patch.phone = req.body.phone;
         if (req.body.board !== undefined) patch.board = req.body.board;
         if (req.body.state !== undefined) patch.state = req.body.state.trim();
         if (req.body.district !== undefined) patch.district = req.body.district.trim();

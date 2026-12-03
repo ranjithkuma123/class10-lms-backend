@@ -337,7 +337,8 @@ export class PaymentService {
 
     const expectedSignature = hmacSha256Hex(
       this.config.RAZORPAY_KEY_SECRET,
-      `${razorpayOrderId}|${razorpayPaymentId}`
+      `${razorpayOrderId}|${razorpayPaymentId}`,
+      { secretName: 'RAZORPAY_KEY_SECRET', minLength: 8 }
     );
 
     if (!timingSafeEqualHex(expectedSignature, razorpaySignature)) {
@@ -608,7 +609,10 @@ export class PaymentService {
       throw new ValidationError('Missing X-Razorpay-Signature header');
     }
 
-    const expected = hmacSha256Hex(this.config.RAZORPAY_WEBHOOK_SECRET, rawBody);
+    const expected = hmacSha256Hex(this.config.RAZORPAY_WEBHOOK_SECRET, rawBody, {
+      secretName: 'RAZORPAY_WEBHOOK_SECRET',
+      minLength: 8,
+    });
     if (!timingSafeEqualHex(expected, signatureHeader)) {
       throw new ForbiddenError('Invalid Razorpay webhook signature', 'INVALID_WEBHOOK_SIGNATURE');
     }

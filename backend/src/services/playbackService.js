@@ -174,6 +174,14 @@ export class PlaybackService {
       throw new ForbiddenError('Device is not registered or active', 'DEVICE_NOT_REGISTERED');
     }
 
+    if (this.config.ENFORCE_MOBILE_OTP_GATE && (user.phone_verified !== true || !user.phone_e164)) {
+      await this._audit(user.id, device?.id, lessonId, false, 'MOBILE_VERIFICATION_REQUIRED', ipAddress);
+      throw new ForbiddenError(
+        'Complete mobile number OTP verification before playing protected lessons.',
+        'MOBILE_VERIFICATION_REQUIRED'
+      );
+    }
+
     // Step 3: Verify lesson exists, is active/published & mapped to student's board
     const lesson = await this.store.getLessonById(lessonId);
     const isUnpublished = lesson?.status && lesson.status !== 'published';

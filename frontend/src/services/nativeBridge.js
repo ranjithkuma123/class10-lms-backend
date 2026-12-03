@@ -10,11 +10,141 @@ import { Preferences } from '@capacitor/preferences';
  * - Fullscreen landscape orientation control
  */
 const Class10Security = registerPlugin('Class10Security');
+const Class10FaceAuth = registerPlugin('Class10FaceAuth');
 const Class10MediaPlayer = registerPlugin('Class10MediaPlayer');
 const Class10OfflineDownload = registerPlugin('Class10OfflineDownload');
 
 const FALLBACK_STORAGE_PREFIX = 'c10_lms_sec_';
 const WEB_DEVICE_ID_KEY = 'c10_lms_device_id';
+const WEB_ECDSA_JWK_STORAGE_KEY = 'c10_lms_webcrypto_ecdsa_v1';
+
+function arrayBufferToBase64(buf) {
+  const bytes = new Uint8Array(buf);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    bin += String.fromCharCode(bytes[i]);
+  }
+  return btoa(bin);
+}
+
+async function sha256HexBytes(bytes) {
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+async function getOrCreateWebCryptoIdentity() {
+  if (!globalThis.crypto?.subtle) return null;
+  try {
+    const saved = await getSecureItem(WEB_ECDSA_JWK_STORAGE_KEY);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (parsed?.privateJwk && parsed?.publicKeySpki && parsed?.publicKeyFingerprint) {
+        const privateKey = await globalThis.crypto.subtle.importKey(
+          'jwk',
+          parsed.privateJwk,
+          { name: 'ECDSA', namedCurve: 'P-256' },
+          false,
+          ['sign']
+        );
+        return {
+          alias: WEB_ECDSA_JWK_STORAGE_KEY,
+          algorithm: 'ECDSA_P256_SHA256',
+          privateKey,
+          publicKeySpki: parsed.publicKeySpki,
+          publicKeyFingerprint: parsed.publicKeyFingerprint,
+          keystoreBacked: false,
+          hardwareAttestationLevel: 'web_ephemeral',
+        };
+      }
+    }
+
+    const pair = await globalThis.crypto.subtle.generateKey(
+      { name: 'ECDSA', namedCurve: 'P-256' },
+      true,
+      ['sign', 'verify']
+    );
+    const [spkiBuf, privateJwk] = await Promise.all([
+      globalThis.crypto.subtle.exportKey('spki', pair.publicKey),
+      globalThis.crypto.subtle.exportKey('jwk', pair.privateKey),
+    ]);
+    const publicKeySpki = arrayBufferToBase64(spkiBuf);
+    const publicKeyFingerprint = await sha256HexBytes(spkiBuf);
+
+    await setSecureItem(
+      WEB_ECDSA_JWK_STORAGE_KEY,
+      JSON.stringify({ privateJwk, publicKeySpki, publicKeyFingerprint })
+    );
+
+    return {
+      alias: WEB_ECDSA_JWK_STORAGE_KEY,
+      algorithm: 'ECDSA_P256_SHA256',
+      privateKey: pair.privateKey,
+      publicKeySpki,
+      publicKeyFingerprint,
+      keystoreBacked: false,
+      hardwareAttestationLevel: 'web_ephemeral',
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function buildDeviceBindPayloadString({
+  challengeNonce,
+  userId,
+  deviceId,
+  publicKeyFingerprint,
+}) {
+  return `c10lms:bind:v1:${challengeNonce}:${userId}:${deviceId}:${publicKeyFingerprint}`;
+}
+
+export async function getOrCreateDeviceKeyPair() {
+  if (isNativeAndroid()) {
+    try {
+      return await Class10Security.getOrCreateDeviceKeyPair();
+    } catch {
+      return null;
+    }
+  }
+  const webId = await getOrCreateWebCryptoIdentity();
+  if (!webId) return null;
+  return {
+    alias: webId.alias,
+    algorithm: webId.algorithm,
+    publicKeySpki: webId.publicKeySpki,
+    publicKeyFingerprint: webId.publicKeyFingerprint,
+    keystoreBacked: webId.keystoreBacked,
+    hardwareAttestationLevel: webId.hardwareAttestationLevel,
+  };
+}
+
+export async function signDeviceChallenge(payload) {
+  if (!payload) throw new Error('Challenge payload is required.');
+  if (isNativeAndroid()) {
+    return Class10Security.signDeviceChallenge({ payload: String(payload) });
+  }
+  const webId = await getOrCreateWebCryptoIdentity();
+  if (!webId) {
+    throw new Error('Device hardware/WebCrypto signing is unavailable in this environment.');
+  }
+  const sigBuf = await globalThis.crypto.subtle.sign(
+    { name: 'ECDSA', hash: 'SHA-256' },
+    webId.privateKey,
+    new TextEncoder().encode(String(payload))
+  );
+  return {
+    alias: webId.alias,
+    algorithm: webId.algorithm,
+    publicKeySpki: webId.publicKeySpki,
+    publicKeyFingerprint: webId.publicKeyFingerprint,
+    keystoreBacked: false,
+    hardwareAttestationLevel: 'web_ephemeral',
+    signature: arrayBufferToBase64(sigBuf),
+    signatureFormat: 'ieee-p1363',
+  };
+}
 
 export function isNativeAndroid() {
   return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
@@ -154,6 +284,16 @@ export async function removeSecureItem(key) {
 }
 
 export async function getDeviceMetadata(appVersion = '1.0.0') {
+  const keyInfo = await getOrCreateDeviceKeyPair().catch(() => null);
+  const keyAttach = keyInfo
+    ? {
+        publicKeySpki: keyInfo.publicKeySpki,
+        publicKeyFingerprint: keyInfo.publicKeyFingerprint,
+        keystoreBacked: Boolean(keyInfo.keystoreBacked),
+        hardwareAttestationLevel: keyInfo.hardwareAttestationLevel,
+      }
+    : {};
+
   if (isNativeAndroid()) {
     try {
       const [idInfo, info] = await Promise.all([Device.getId(), Device.getInfo()]);
@@ -164,6 +304,7 @@ export async function getDeviceMetadata(appVersion = '1.0.0') {
         osVersion: info.osVersion || 'unknown',
         appVersion,
         platform: 'android',
+        ...keyAttach,
       };
     } catch {
       // Fallback below
@@ -183,6 +324,7 @@ export async function getDeviceMetadata(appVersion = '1.0.0') {
     osVersion: navigator.platform || 'web',
     appVersion,
     platform: 'web',
+    ...keyAttach,
   };
 }
 
@@ -402,4 +544,92 @@ export function addOfflineDownloadListeners({ onProgress, onStateChanged } = {})
       }
     }
   };
+}
+
+export async function getFaceAuthCapabilities() {
+  if (!isNativeAndroid()) {
+    return {
+      available: false,
+      hasFrontCamera: false,
+      permissionState: 'unsupported',
+      enrolled: false,
+      mlKitReady: false,
+      mobileFaceNetBundled: false,
+      miniFasNetBundled: false,
+      commercialProductionApproved: false,
+      licenseSummary:
+        'Prototype & Feasibility ONLY: Native CameraX + ML Kit runs on Android hardware; MiniFASNet is Apache-2.0 while InsightFace MobileFaceNet weights are non-commercial research only.',
+    };
+  }
+  try {
+    return await Class10FaceAuth.getCapabilities();
+  } catch (err) {
+    return {
+      available: false,
+      permissionState: 'error',
+      failureReason: err?.message || 'Unable to inspect CameraX face capabilities.',
+      commercialProductionApproved: false,
+    };
+  }
+}
+
+export async function requestCameraPermissionForFace() {
+  if (!isNativeAndroid()) {
+    return { granted: false, state: 'camera_unavailable' };
+  }
+  return Class10FaceAuth.requestCameraPermission();
+}
+
+export async function startNativeFaceSession({ mode = 'verify', userId = '', steps = [] } = {}) {
+  if (!isNativeAndroid()) {
+    return {
+      outcome: 'camera_unavailable',
+      failureReason: 'CameraX face authentication prototype is available only on Android devices.',
+      similarityScore: 0,
+      livenessScore: 0,
+      challengesPassed: [],
+    };
+  }
+  return Class10FaceAuth.startFaceSession({ mode, userId, steps });
+}
+
+export async function deleteNativeFaceTemplate() {
+  if (!isNativeAndroid()) return { deleted: false, enrolled: false };
+  try {
+    return await Class10FaceAuth.deleteLocalTemplate();
+  } catch {
+    return { deleted: false, enrolled: false };
+  }
+}
+
+export async function getSimNetworkCapabilities() {
+  if (!isNativeAndroid()) {
+    return {
+      networkType: typeof navigator !== 'undefined' && navigator.onLine === false ? 'none' : 'unknown',
+      hasCellularTransport: false,
+      isWifiActive: false,
+      isRoaming: false,
+    };
+  }
+  try {
+    return await Class10Security.getSimNetworkCapabilities();
+  } catch {
+    return {
+      networkType: 'unknown',
+      hasCellularTransport: false,
+      isWifiActive: false,
+      isRoaming: false,
+    };
+  }
+}
+
+export async function executeCellularVerificationRedirect(verificationUrl) {
+  if (!isNativeAndroid() || !verificationUrl) {
+    return { completed: false, accessCode: '' };
+  }
+  try {
+    return await Class10Security.executeCellularVerificationRedirect({ verificationUrl });
+  } catch {
+    return { completed: false, accessCode: '' };
+  }
 }

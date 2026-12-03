@@ -21,7 +21,12 @@ const failurePaymentSchema = z.object({
   method: z.string().max(40).optional().nullable(),
 });
 
-export function createPaymentRoutes({ paymentService, requireAuth, paymentLimiter }) {
+export function createPaymentRoutes({
+  paymentService,
+  mobileVerificationService = null,
+  requireAuth,
+  paymentLimiter,
+}) {
   const router = Router();
 
   router.get('/history', requireAuth, async (req, res, next) => {
@@ -52,6 +57,9 @@ export function createPaymentRoutes({ paymentService, requireAuth, paymentLimite
     validate({ body: createOrderSchema }),
     async (req, res, next) => {
       try {
+        if (mobileVerificationService) {
+          mobileVerificationService.assertMobileVerifiedIfRequired(req.user);
+        }
         const order = await paymentService.createOrder({
           user: req.user,
           planCode: req.body.planCode,

@@ -13,6 +13,7 @@ export function createAdminRoutes({
   adminCmsService,
   assessmentService,
   adminOperationsService,
+  deviceReplacementService = null,
   videoSyncService = null,
   requireAdmin,
   requirePermission,
@@ -116,6 +117,78 @@ export function createAdminRoutes({
           admin: req.admin,
           studentId: req.params.id,
           newPassword: req.body.newPassword,
+          ipAddress: req.ip,
+        });
+        res.json({ success: true, data });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  router.post(
+    '/students/:id/devices/:deviceId/revoke',
+    requireAdmin,
+    requirePermission('students:write'),
+    async (req, res, next) => {
+      try {
+        const revoked = await adminOperationsService.revokeStudentDevice({
+          admin: req.admin,
+          studentId: req.params.id,
+          deviceId: req.params.deviceId,
+          reason: req.body?.reason || 'admin_revoked',
+          ipAddress: req.ip,
+        });
+        res.json({
+          success: true,
+          data: {
+            revokedDeviceId: revoked.id,
+            revokedAt: revoked.revoked_at,
+            reason: revoked.revocation_reason,
+          },
+        });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  router.get(
+    '/security-overview',
+    requireAdmin,
+    requirePermission(['students:read', 'audit:read']),
+    async (_req, res, next) => {
+      try {
+        const data = deviceReplacementService
+          ? await deviceReplacementService.getAdminSecurityOverview()
+          : {
+              replacementRequests: [],
+              networkLogs: [],
+              flaggedNetworkLogs: [],
+              faceVerificationAttempts: [],
+              securityEvents: [],
+            };
+        res.json({ success: true, data });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  router.post(
+    '/device-replacements/:requestId/decide',
+    requireAdmin,
+    requirePermission('students:write'),
+    async (req, res, next) => {
+      try {
+        if (!deviceReplacementService) {
+          throw new NotFoundError('Device replacement service unavailable');
+        }
+        const data = await deviceReplacementService.adminDecideRequest({
+          admin: req.admin,
+          requestId: req.params.requestId,
+          decision: req.body?.decision,
+          reviewNotes: req.body?.reviewNotes || '',
           ipAddress: req.ip,
         });
         res.json({ success: true, data });

@@ -47,7 +47,12 @@ const config = makeTestConfig({
   PORT,
   ALLOWED_ORIGINS: allowedOrigins.join(','),
   allowedOrigins,
-  MAX_DEVICES_PER_STUDENT: 3,
+  MAX_DEVICES_PER_STUDENT: Number(process.env.MAX_DEVICES_PER_STUDENT || 1),
+  ENFORCE_MOBILE_OTP_GATE: true,
+  ENFORCE_STRICT_DEVICE_HEADER: true,
+  ENFORCE_LOGIN_IDENTITY_CHALLENGE: true,
+  SIM_VERIFICATION_PROVIDER: process.env.SIM_VERIFICATION_PROVIDER || 'none',
+  OTP_PROVIDER: process.env.OTP_PROVIDER || 'local_test_sandbox',
   VIDEO_STORAGE_PROVIDER: process.env.VIDEO_STORAGE_PROVIDER || 'pikpak_local',
   PIKPAK_CLI_PATH: process.env.PIKPAK_CLI_PATH || '',
   FFMPEG_PATH: process.env.FFMPEG_PATH || '',
@@ -477,7 +482,11 @@ async function seedPreviewAccounts() {
     id: paidUser.id,
     full_name: 'Ravi Kumar (Subscribed)',
     email: 'paid@ap10.in',
-    phone: '9848011223',
+    phone: '+919848011223',
+    phone_e164: '+919848011223',
+    phone_verified: true,
+    phone_verified_at: new Date().toISOString(),
+    phone_verification_method: 'otp_sandbox',
     board: 'AP',
     student_code: generateStudentCode('AP'),
     role: 'student',
@@ -512,7 +521,11 @@ async function seedPreviewAccounts() {
     id: expUser.id,
     full_name: 'Anitha Reddy (Expired)',
     email: 'expired@ts10.in',
-    phone: '9876500112',
+    phone: '+919876500112',
+    phone_e164: '+919876500112',
+    phone_verified: true,
+    phone_verified_at: new Date().toISOString(),
+    phone_verification_method: 'otp_sandbox',
     board: 'TS',
     student_code: generateStudentCode('TS'),
     role: 'student',
@@ -632,7 +645,10 @@ previewApp.post('/api/v1/dev-razorpay/simulate', express.json(), async (req, res
       method,
       status: gatewayStatus,
     });
-    const signature = hmacSha256Hex(config.RAZORPAY_KEY_SECRET, `${orderId}|${paymentId}`);
+    const signature = hmacSha256Hex(config.RAZORPAY_KEY_SECRET, `${orderId}|${paymentId}`, {
+      secretName: 'RAZORPAY_KEY_SECRET',
+      minLength: 8,
+    });
     return res.json({
       success: true,
       data: {

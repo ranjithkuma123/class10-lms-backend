@@ -105,8 +105,12 @@ export function AuthProvider({ children }) {
       setStatus('unauthenticated');
       setSessionAlert(
         reason === 'DEVICE_REVOKED'
-          ? 'This device was revoked. Please sign in again.'
-          : 'Your session ended. Please sign in again.'
+          ? 'This device was revoked by admin or security policy. Please sign in again.'
+          : reason === 'DEVICE_SESSION_MISMATCH' || reason === 'DEVICE_KEY_MISMATCH'
+            ? 'Session invalidated: device verification mismatch detected.'
+            : reason === 'TOKEN_SUPERSEDED'
+              ? 'Signed out because a newer login session replaced this token.'
+              : 'Your session ended. Please sign in again.'
       );
     });
 
@@ -124,10 +128,8 @@ export function AuthProvider({ children }) {
     };
   }, [bootstrap]);
 
-  const login = useCallback(
-    async ({ email, password }) => {
-      setSessionAlert(null);
-      const data = await lmsApi.login({ email, password });
+  const completePreAuthSession = useCallback(
+    async (data) => {
       await saveTokens(data.tokens);
       setUser(data.user);
       setDevice(data.device);
@@ -154,6 +156,18 @@ export function AuthProvider({ children }) {
       return { ...data, subscription: resolvedSub };
     },
     [persistSessionSnapshot]
+  );
+
+  const login = useCallback(
+    async ({ email, password }) => {
+      setSessionAlert(null);
+      const data = await lmsApi.login({ email, password });
+      if (data?.challengeRequired && !data?.tokens) {
+        return data;
+      }
+      return completePreAuthSession(data);
+    },
+    [completePreAuthSession]
   );
 
   const register = useCallback(
@@ -222,6 +236,7 @@ export function AuthProvider({ children }) {
         sessionAlert,
         clearSessionAlert: () => setSessionAlert(null),
         login,
+        completePreAuthSession,
         register,
         logout,
         refreshProfile,

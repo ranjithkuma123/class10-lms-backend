@@ -4,7 +4,9 @@ import {
   generateStudentCode,
   sha256Hex,
 } from '../utils/crypto.js';
-import { ConflictError, ForbiddenError, UnauthorizedError } from '../utils/errors.js';
+import { ConflictError, ForbiddenError, UnauthorizedError, ValidationError } from '../utils/errors.js';
+import { normalizePhoneToE164 } from '../utils/phoneE164.js';
+import { ALLOWED_NETWORK_EVENT_KIND_SET, normalizeNetworkType } from '../utils/networkEvents.js';
 import { buildSubscriptionSummary } from './paymentService.js';
 
 export function formatStudentProfileDto(profile) {
@@ -15,6 +17,12 @@ export function formatStudentProfileDto(profile) {
     username: profile.username || null,
     email: profile.email,
     phone: profile.phone,
+    phoneE164: profile.phone_e164 || null,
+    phoneVerified: Boolean(profile.phone_verified),
+    phoneVerifiedAt: profile.phone_verified_at || null,
+    phoneVerificationMethod: profile.phone_verification_method || 'unverified',
+    faceEnrolled: Boolean(profile.face_enrolled),
+    faceEnrolledAt: profile.face_enrolled_at || null,
     state: profile.state || (profile.board === 'TS' ? 'Telangana' : 'Andhra Pradesh'),
     district: profile.district || '',
     schoolName: profile.school || '',
@@ -31,6 +39,20 @@ export class AuthService {
     this.authProvider = authProvider;
     this.deviceService = deviceService;
     this.config = config;
+    this._sessionLocks = new Map();
+  }
+
+  async _withUserSessionLock(userId, fn) {
+    const prev = this._sessionLocks.get(userId) || Promise.resolve();
+    const next = prev.catch(() => {}).then(fn);
+    this._sessionLocks.set(userId, next);
+    try {
+      return await next;
+    } finally {
+      if (this._sessionLocks.get(userId) === next) {
+        this._sessionLocks.delete(userId);
+      }
+    }
   }
 
   issueTokens({ userId, sessionId, deviceId, role }) {
@@ -95,7 +117,23 @@ export class AuthService {
   }) {
     const normalizedEmail = email.trim().toLowerCase();
     const normalizedUsername = username ? username.trim().toLowerCase() : null;
-    const normalizedPhone = phone ? phone.replace(/[\s\-]/g, '').trim() : null;
+    let normalizedPhoneE164 = null;
+    if (phone && String(phone).trim()) {
+      try {
+        normalizedPhoneE164 = normalizePhoneToE164(phone);
+      } catch (err) {
+        throw new ValidationError(err.message);
+      }
+      if (this.store.getProfileByVerifiedPhoneE164) {
+        const verifiedOwner = await this.store.getProfileByVerifiedPhoneE164(normalizedPhoneE164);
+        if (verifiedOwner) {
+          throw new ConflictError(
+            'This mobile number is already verified on another student account.',
+            'PHONE_ALREADY_IN_USE'
+          );
+        }
+      }
+    }
     const resolvedState = state?.trim() || (board === 'TS' ? 'Telangana' : 'Andhra Pradesh');
 
     if (normalizedUsername && this.store.getProfileByUsername) {
@@ -119,7 +157,11 @@ export class AuthService {
           full_name: fullName.trim(),
           username: normalizedUsername,
           email: normalizedEmail,
-          phone: normalizedPhone,
+          phone: normalizedPhoneE164,
+          phone_e164: normalizedPhoneE164,
+          phone_verified: false,
+          phone_verification_method: 'unverified',
+          face_enrolled: false,
           board,
           state: resolvedState,
           district: district.trim(),
@@ -166,8 +208,11 @@ export class AuthService {
     if (!profile) {
       profile = await this.store.createProfile({
         id: authUser.id,
-        full_name: normalizedEmail.split('@')[0],
-        email: normalizedEmail,
+        full_name: resolvedEmail.split('@')[0],
+        email: resolvedEmail,
+        phone_verified: false,
+        phone_verification_method: 'unverified',
+        face_enrolled: false,
         board: 'AP',
         student_code: generateStudentCode('AP'),
         role: 'student',
@@ -188,84 +233,122 @@ export class AuthService {
   }
 
   async _createAuthenticatedSession({ profile, device, ipAddress, userAgent }) {
-    const registeredDevice = await this.deviceService.registerOrTouchDevice({
-      userId: profile.id,
-      rawDeviceId: device.deviceId,
-      deviceName: device.deviceName,
-      manufacturer: device.manufacturer,
-      osVersion: device.osVersion,
-      appVersion: device.appVersion,
-      platform: device.platform || 'android',
-      ipAddress,
-    });
-
-    const concurrentDetected = await this.detectConcurrentSessions({
-      userId: profile.id,
-      currentDeviceId: registeredDevice.id,
-      currentIp: ipAddress,
-    });
-
-    const expiresAt = new Date(
-      Date.now() + this.config.JWT_REFRESH_TTL_DAYS * 24 * 60 * 60 * 1000
-    ).toISOString();
-
-    const placeholderJti = generateRandomId(16);
-    const placeholderRefreshHash = sha256Hex(generateRandomId(24));
-
-    const session = await this.store.createSession({
-      user_id: profile.id,
-      device_id: registeredDevice.id,
-      token_jti: placeholderJti,
-      refresh_token_hash: placeholderRefreshHash,
-      ip_address: ipAddress,
-      user_agent: userAgent,
-      is_revoked: false,
-      last_activity_at: new Date().toISOString(),
-      expires_at: expiresAt,
-    });
-
-    const { accessToken, refreshToken, jti } = this.issueTokens({
-      userId: profile.id,
-      sessionId: session.id,
-      deviceId: registeredDevice.id,
-      role: profile.role,
-    });
-
-    await this.store.updateSession(session.id, {
-      token_jti: jti,
-      refresh_token_hash: sha256Hex(refreshToken),
-    });
-
-    // Enforce single active session per device (keeps session table tidy)
-    if (concurrentDetected && this.config.MAX_DEVICES_PER_STUDENT === 1) {
-      await this.store.revokeAllSessionsForUser(profile.id, 'concurrent_login_replaced', {
-        exceptSessionId: session.id,
+    return this._withUserSessionLock(profile.id, async () => {
+      const registeredDevice = await this.deviceService.registerOrTouchDevice({
+        userId: profile.id,
+        rawDeviceId: device.deviceId,
+        deviceName: device.deviceName,
+        manufacturer: device.manufacturer,
+        osVersion: device.osVersion,
+        appVersion: device.appVersion,
+        platform: device.platform || 'android',
+        publicKeySpki: device.publicKeySpki || null,
+        publicKeyFingerprint: device.publicKeyFingerprint || null,
+        keystoreBacked: device.keystoreBacked ?? null,
+        hardwareAttestationLevel: device.hardwareAttestationLevel || null,
+        ipAddress,
       });
-    }
 
-    const latestSub = await this.store.getLatestSubscription(profile.id);
-    const subscription = buildSubscriptionSummary(latestSub);
+      const concurrentDetected = await this.detectConcurrentSessions({
+        userId: profile.id,
+        currentDeviceId: registeredDevice.id,
+        currentIp: ipAddress,
+      });
 
-    return {
-      user: formatStudentProfileDto(profile),
-      device: {
-        id: registeredDevice.id,
-        deviceName: registeredDevice.device_name,
-      },
-      tokens: {
-        accessToken,
-        refreshToken,
-        tokenType: 'Bearer',
-        expiresIn: this.config.JWT_ACCESS_TTL,
-      },
-      subscription,
-      securityNotice: concurrentDetected
-        ? 'Another active session was detected and flagged for account safety.'
-        : null,
-    };
+      const expiresAt = new Date(
+        Date.now() + this.config.JWT_REFRESH_TTL_DAYS * 24 * 60 * 60 * 1000
+      ).toISOString();
+
+      // Enforce single active session unconditionally when MAX_DEVICES_PER_STUDENT === 1 BEFORE inserting new session
+      if (this.config.MAX_DEVICES_PER_STUDENT === 1) {
+        const priorActive = await this.store.listActiveSessionsForUser(profile.id);
+        const otherDeviceSession = priorActive.find(
+          (s) => s.device_id && s.device_id !== registeredDevice.id
+        );
+        if (otherDeviceSession) {
+          await this.store.logSecurityEvent({
+            user_id: profile.id,
+            device_id: registeredDevice.id,
+            event_type: 'CONCURRENT_SESSION_BLOCKED',
+            severity: 'warning',
+            ip_address: ipAddress,
+            details_json: { activeDeviceId: otherDeviceSession.device_id },
+          });
+          throw new ForbiddenError(
+            'Another registered device currently holds the single active session.',
+            'CONCURRENT_SESSION_DENIED'
+          );
+        }
+        await this.store.revokeAllSessionsForUser(profile.id, 'single_active_session_superseded');
+      }
+
+      const placeholderJti = generateRandomId(16);
+      const placeholderRefreshHash = sha256Hex(generateRandomId(24));
+
+      const session = await this.store.createSession({
+        user_id: profile.id,
+        device_id: registeredDevice.id,
+        token_jti: placeholderJti,
+        refresh_token_hash: placeholderRefreshHash,
+        ip_address: ipAddress,
+        user_agent: userAgent,
+        is_revoked: false,
+        last_activity_at: new Date().toISOString(),
+        expires_at: expiresAt,
+      });
+
+      const { accessToken, refreshToken, jti } = this.issueTokens({
+        userId: profile.id,
+        sessionId: session.id,
+        deviceId: registeredDevice.id,
+        role: profile.role,
+      });
+
+      await this.store.updateSession(session.id, {
+        token_jti: jti,
+        refresh_token_hash: sha256Hex(refreshToken),
+      });
+
+      if (typeof this.store.logStudentNetworkEvent === 'function') {
+        await this._safeLogNetworkEvent({
+          user_id: profile.id,
+          device_id: registeredDevice.id,
+          session_id: session.id,
+          event_kind: 'login',
+          ip_address: ipAddress,
+          network_type: 'unknown',
+          is_flagged: false,
+        });
+      }
+
+      const latestSub = await this.store.getLatestSubscription(profile.id);
+      const subscription = buildSubscriptionSummary(latestSub);
+
+      return {
+        user: formatStudentProfileDto(profile),
+        device: {
+          id: registeredDevice.id,
+          deviceName: registeredDevice.device_name,
+          keystoreBacked: Boolean(registeredDevice.keystore_backed),
+          hardwareAttestationLevel: registeredDevice.hardware_attestation_level || 'software_or_unknown',
+        },
+        tokens: {
+          accessToken,
+          refreshToken,
+          tokenType: 'Bearer',
+          expiresIn: this.config.JWT_ACCESS_TTL,
+        },
+        subscription,
+        securityNotice: concurrentDetected
+          ? this.config.MAX_DEVICES_PER_STUDENT === 1
+            ? 'Previous session on this device was replaced cleanly under single-session policy.'
+            : 'Another active session was detected and flagged for account safety.'
+          : null,
+      };
+    });
   }
 
-  async refresh({ refreshToken, rawDeviceId, ipAddress = null }) {
+  async refresh({ refreshToken, rawDeviceId, publicKeyFingerprint = null, ipAddress = null }) {
     let payload;
     try {
       payload = jwt.verify(refreshToken, this.config.JWT_REFRESH_SECRET);
@@ -307,14 +390,18 @@ export class AuthService {
       );
     }
 
-    // Verify bound device is still active
+    // Verify bound device is still active & key fingerprint matches
     if (rawDeviceId) {
       await this.deviceService.verifyDeviceActive({
         userId: session.user_id,
         rawDeviceId,
         boundDeviceId: session.device_id,
+        publicKeyFingerprint,
       });
     } else if (session.device_id) {
+      if (this.config.ENFORCE_STRICT_DEVICE_HEADER) {
+        throw new UnauthorizedError('Device identifier is required to refresh session.', 'DEVICE_HEADER_REQUIRED');
+      }
       const dev = await this.store.getDeviceById(session.device_id);
       if (!dev || !dev.is_active) {
         throw new UnauthorizedError('Registered device was revoked', 'DEVICE_REVOKED');
@@ -351,6 +438,64 @@ export class AuthService {
       tokenType: 'Bearer',
       expiresIn: this.config.JWT_ACCESS_TTL,
     };
+  }
+
+  async sessionHeartbeat({ userId, session, device, ipAddress = null, networkType = 'unknown' }) {
+    const nowIso = new Date().toISOString();
+    const prevIp = session.ip_address || null;
+    const ipChanged = Boolean(prevIp && ipAddress && prevIp !== ipAddress);
+    const nextChangeCount = ipChanged
+      ? Number(session.ip_change_count || 0) + 1
+      : Number(session.ip_change_count || 0);
+
+    await this.store.updateSession(session.id, {
+      last_activity_at: nowIso,
+      ...(ipAddress ? { ip_address: ipAddress } : {}),
+      network_type: networkType || session.network_type || 'unknown',
+      ip_change_count: nextChangeCount,
+      ...(ipChanged ? { last_ip_changed_at: nowIso } : {}),
+    });
+
+    if (ipChanged && typeof this.store.logStudentNetworkEvent === 'function') {
+      await this._safeLogNetworkEvent({
+        user_id: userId,
+        device_id: device?.id || session.device_id || null,
+        session_id: session.id,
+        event_kind: 'ip_change',
+        ip_address: ipAddress,
+        previous_ip: prevIp,
+        network_type: networkType || 'unknown',
+        is_flagged: nextChangeCount >= 4,
+        flag_reason: nextChangeCount >= 4 ? 'rapid_ip_changes_in_session' : null,
+      });
+    }
+
+    return {
+      active: true,
+      sessionId: session.id,
+      deviceId: device?.id || session.device_id || null,
+      ipChanged,
+      lastActivityAt: nowIso,
+    };
+  }
+
+  async _safeLogNetworkEvent(entry) {
+    const eventKind = ALLOWED_NETWORK_EVENT_KIND_SET.has(entry?.event_kind)
+      ? entry.event_kind
+      : 'network_change';
+    try {
+      return await this.store.logStudentNetworkEvent({
+        ...entry,
+        event_kind: eventKind,
+        network_type: normalizeNetworkType(entry?.network_type),
+      });
+    } catch (err) {
+      console.warn('[auth] Non-fatal student_network_logs insert error:', {
+        eventKind,
+        code: err?.code || 'NETWORK_LOG_INSERT_FAILED',
+      });
+      return null;
+    }
   }
 
   async logout({ sessionId, userId, allDevices = false }) {

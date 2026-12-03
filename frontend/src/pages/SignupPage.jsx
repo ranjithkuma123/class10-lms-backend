@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { lmsApi } from '../services/lmsApi.js';
+import { normalizePhoneToE164, tryNormalizePhoneToE164 } from '../utils/phoneE164.js';
 
 const INDIAN_STATES = [
   'Andhra Pradesh',
@@ -143,6 +144,7 @@ export function SignupPage() {
   const isPasswordStrong =
     rules.minLength && rules.hasUpper && rules.hasLower && rules.hasDigit;
   const passwordsMatch = Boolean(confirmPassword) && password === confirmPassword;
+  const phoneE164Preview = tryNormalizePhoneToE164(phone);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -150,7 +152,6 @@ export function SignupPage() {
     clearSessionAlert();
 
     const trimmedName = fullName.trim();
-    const trimmedPhone = phone.replace(/[\s\-]/g, '').trim();
     const trimmedEmail = email.trim();
     const trimmedUsername = username.trim().toLowerCase();
     const trimmedDistrict = district.trim();
@@ -160,8 +161,11 @@ export function SignupPage() {
       setError('Please enter your full name (at least 2 characters).');
       return;
     }
-    if (!/^[0-9+]{10,15}$/.test(trimmedPhone)) {
-      setError('Please enter a valid 10-digit mobile number.');
+    let normalizedPhoneE164;
+    try {
+      normalizedPhoneE164 = normalizePhoneToE164(phone);
+    } catch (phoneErr) {
+      setError(phoneErr.message || 'Please enter a valid 10-digit mobile number.');
       return;
     }
     if (!USERNAME_PATTERN.test(trimmedUsername)) {
@@ -193,9 +197,9 @@ export function SignupPage() {
 
     setSubmitting(true);
     try {
-      await register({
+      const regRes = await register({
         fullName: trimmedName,
-        phone: trimmedPhone,
+        phone: normalizedPhoneE164,
         email: trimmedEmail,
         username: trimmedUsername,
         password,
@@ -206,6 +210,30 @@ export function SignupPage() {
         className: className.trim() || 'Class 10',
         board,
       });
+      if (regRes?.user?.phoneVerified === false) {
+        let otpRes = {};
+        try {
+          otpRes = await lmsApi.sendMobileOtp({ phone: normalizedPhoneE164, purpose: 'signup' });
+        } catch {
+          navigate('/verify-mobile', {
+            replace: true,
+            state: { phone: normalizedPhoneE164, purpose: 'signup', returnTo: '/subscription' },
+          });
+          return;
+        }
+        navigate('/verify-otp', {
+          replace: true,
+          state: {
+            phoneE164: otpRes.phoneE164 || normalizedPhoneE164,
+            purpose: 'signup',
+            challengeId: otpRes.challengeId,
+            providerMode: otpRes.providerMode,
+            devSandboxOtp: otpRes.devSandboxOtp || null,
+            returnTo: '/subscription',
+          },
+        });
+        return;
+      }
       navigate('/subscription', {
         replace: true,
         state: { justRegistered: true },
@@ -279,7 +307,7 @@ export function SignupPage() {
           <div className="signup-two-col">
             <div className="input-group">
               <label className="input-label" htmlFor="signup-phone">
-                Mobile Number
+                Mobile Number (E.164 OTP Verified)
               </label>
               <div className="pill-input-wrap">
                 <Phone size={18} color="#10b981" />
@@ -288,10 +316,15 @@ export function SignupPage() {
                   type="tel"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
-                  placeholder="10-digit mobile number"
+                  placeholder="10-digit Indian mobile or +91..."
                   autoComplete="tel"
                   required
                 />
+              </div>
+              <div style={{ fontSize: '0.73rem', color: '#475569', marginTop: 4 }}>
+                {phoneE164Preview
+                  ? `Formatted: ${phoneE164Preview} · Verified via OTP`
+                  : 'Verified by 6-digit OTP only — zero SMS/SIM permissions requested.'}
               </div>
             </div>
 
