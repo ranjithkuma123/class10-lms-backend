@@ -18,6 +18,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
+import { onServerWakeStatus, wakeUpBackend } from '../services/apiClient.js';
 import { lmsApi } from '../services/lmsApi.js';
 import { normalizePhoneToE164, tryNormalizePhoneToE164 } from '../utils/phoneE164.js';
 
@@ -85,6 +86,14 @@ export function SignupPage() {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
+  const [wakeNotice, setWakeNotice] = useState('');
+
+  useEffect(() => {
+    wakeUpBackend().catch(() => {});
+    return onServerWakeStatus((s) => {
+      setWakeNotice(s.waking ? s.message : '');
+    });
+  }, []);
 
   const [usernameStatus, setUsernameStatus] = useState({
     state: 'idle', // idle | checking | available | taken | invalid
@@ -574,6 +583,24 @@ export function SignupPage() {
               <Link to="/privacy">Privacy Policy</Link>.
             </span>
           </label>
+
+          {wakeNotice && (
+            <div
+              role="status"
+              style={{
+                background: '#eff6ff',
+                border: '1px solid #bfdbfe',
+                color: '#1e40af',
+                padding: '9px 12px',
+                borderRadius: 12,
+                fontSize: '0.8rem',
+                marginBottom: 12,
+                fontWeight: 600,
+              }}
+            >
+              {wakeNotice}
+            </div>
+          )}
 
           <button
             className="btn btn-primary btn-block"

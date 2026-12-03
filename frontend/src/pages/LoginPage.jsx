@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -19,6 +19,7 @@ import {
   User,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
+import { onServerWakeStatus, wakeUpBackend } from '../services/apiClient.js';
 import { lmsApi } from '../services/lmsApi.js';
 import {
   executeCellularVerificationRedirect,
@@ -70,6 +71,14 @@ export function LoginPage() {
   const [rememberMe, setRememberMe] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [wakeNotice, setWakeNotice] = useState('');
+
+  useEffect(() => {
+    wakeUpBackend().catch(() => {});
+    return onServerWakeStatus((s) => {
+      setWakeNotice(s.waking ? s.message : '');
+    });
+  }, []);
   const [infoNotice, setInfoNotice] = useState(
     navState.fromPaymentSuccess
       ? 'Payment verified! Sign in with your student credentials to access your Class 10 dashboard.'
@@ -659,6 +668,24 @@ export function LoginPage() {
               </div>
             )}
 
+            {wakeNotice && (
+              <div
+                role="status"
+                style={{
+                  background: '#eff6ff',
+                  border: '1px solid #bfdbfe',
+                  color: '#1e40af',
+                  padding: '9px 12px',
+                  borderRadius: 12,
+                  fontSize: '0.8rem',
+                  marginBottom: 12,
+                  fontWeight: 600,
+                }}
+              >
+                {wakeNotice}
+              </div>
+            )}
+
             {error && (
               <div
                 role="alert"
@@ -845,6 +872,24 @@ export function LoginPage() {
               Registered Mobile: <strong>{challengeData?.student?.maskedPhone || '***'}</strong>
             </p>
 
+            {wakeNotice && (
+              <div
+                role="status"
+                style={{
+                  background: '#eff6ff',
+                  border: '1px solid #bfdbfe',
+                  color: '#1e40af',
+                  padding: '9px 12px',
+                  borderRadius: 12,
+                  fontSize: '0.8rem',
+                  marginBottom: 12,
+                  fontWeight: 600,
+                }}
+              >
+                {wakeNotice}
+              </div>
+            )}
+
             {error && (
               <div role="alert" className="auth-error-banner">
                 {error}
@@ -1004,6 +1049,24 @@ export function LoginPage() {
                 Verify your identity
               </h1>
             </div>
+
+            {wakeNotice && (
+              <div
+                role="status"
+                style={{
+                  background: '#eff6ff',
+                  border: '1px solid #bfdbfe',
+                  color: '#1e40af',
+                  padding: '9px 12px',
+                  borderRadius: 12,
+                  fontSize: '0.8rem',
+                  marginBottom: 12,
+                  fontWeight: 600,
+                }}
+              >
+                {wakeNotice}
+              </div>
+            )}
 
             {error && (
               <div role="alert" className="auth-error-banner">
@@ -1277,6 +1340,24 @@ export function LoginPage() {
               Verifying Android Keystore ECDSA P-256 identity and single-device-per-student policy.
             </p>
 
+            {wakeNotice && (
+              <div
+                role="status"
+                style={{
+                  background: '#eff6ff',
+                  border: '1px solid #bfdbfe',
+                  color: '#1e40af',
+                  padding: '9px 12px',
+                  borderRadius: 12,
+                  fontSize: '0.8rem',
+                  marginBottom: 12,
+                  fontWeight: 600,
+                }}
+              >
+                {wakeNotice}
+              </div>
+            )}
+
             {error && (
               <div role="alert" className="auth-error-banner">
                 {error}
@@ -1339,6 +1420,24 @@ export function LoginPage() {
                 Subscription Validation
               </h1>
             </div>
+
+            {wakeNotice && (
+              <div
+                role="status"
+                style={{
+                  background: '#eff6ff',
+                  border: '1px solid #bfdbfe',
+                  color: '#1e40af',
+                  padding: '9px 12px',
+                  borderRadius: 12,
+                  fontSize: '0.8rem',
+                  marginBottom: 12,
+                  fontWeight: 600,
+                }}
+              >
+                {wakeNotice}
+              </div>
+            )}
 
             {error && (
               <div role="alert" className="auth-error-banner">

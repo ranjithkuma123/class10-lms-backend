@@ -412,6 +412,30 @@ export function LessonDetailsScreen({
               </div>
             )}
           </>
+        ) : capabilities.offlineDownloadsEnabled === false && !capabilities.hasOnlinePlayback ? (
+          <div
+            data-testid="download-disabled-demo-notice"
+            className="card"
+            style={{
+              background: '#fffbeb',
+              border: '1px solid #fde68a',
+              padding: '14px 16px',
+              marginBottom: 12,
+            }}
+          >
+            <div style={{ fontWeight: 800, fontSize: '0.9rem', color: '#92400e', marginBottom: 4 }}>
+              Offline Video Downloads Disabled in Free Demo
+            </div>
+            <p style={{ margin: '0 0 12px', fontSize: '0.82rem', color: '#78350f', lineHeight: 1.45 }}>
+              {capabilities.offlineDisabledReason ||
+                'Video upload, ingestion, and offline MP4 downloads are disabled on the zero-cost Render Free demo because there is no persistent storage disk.'}
+            </p>
+            <VideoDownloadButton
+              status={DOWNLOAD_STATES.NOT_DOWNLOADED}
+              disabled
+              onDownload={() => handleStartDownload(false)}
+            />
+          </div>
         ) : (
           /* Lesson cannot be played until an authorized offline MP4 is uploaded */
           <div

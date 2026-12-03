@@ -131,6 +131,20 @@ const envSchema = z.object({
   FACE_LOGIN_ENFORCEMENT: z
     .enum(['required_if_enrolled', 'always_required', 'optional'])
     .default('required_if_enrolled'),
+
+  // Zero-Cost Ephemeral Demo Feature Gating (all false by default for normal/paid deployments)
+  DISABLE_VIDEO_INGESTION: z.preprocess(
+    (v) => String(v || '').toLowerCase() === 'true',
+    z.boolean().default(false)
+  ),
+  DISABLE_OFFLINE_VIDEO_DOWNLOADS: z.preprocess(
+    (v) => String(v || '').toLowerCase() === 'true',
+    z.boolean().default(false)
+  ),
+  DISABLE_LOCAL_FILE_UPLOADS: z.preprocess(
+    (v) => String(v || '').toLowerCase() === 'true',
+    z.boolean().default(false)
+  ),
 });
 
 function normalizeInternalHttpUrl(raw) {

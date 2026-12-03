@@ -42,6 +42,16 @@ export class OfflineDownloadService {
     this.config = config;
   }
 
+  _assertOfflineDownloadsEnabled() {
+    if (this.config?.DISABLE_OFFLINE_VIDEO_DOWNLOADS) {
+      throw new AppError(
+        'Offline encrypted video downloads and server MP4 uploads are disabled in the zero-cost client demo environment (no persistent server storage disk).',
+        503,
+        'OFFLINE_DOWNLOADS_DISABLED'
+      );
+    }
+  }
+
   _getSigningSecret() {
     return (
       this.config.JWT_ACCESS_SECRET ||
@@ -206,6 +216,7 @@ export class OfflineDownloadService {
     }
 
     const subStatus = await this.subscriptionService.assertActiveSubscription(user.id);
+    this._assertOfflineDownloadsEnabled();
     const deviceId = verifiedDevice?.id || session?.device_id || '';
     const offlineLease = this.signOfflineLease({
       studentId: user.id,
@@ -376,6 +387,10 @@ export class OfflineDownloadService {
     ]);
 
     const locked = Boolean(lesson.is_premium && !subStatus.isActive);
+    const offlineDisabled = Boolean(this.config?.DISABLE_OFFLINE_VIDEO_DOWNLOADS);
+    const effectiveAsset = offlineDisabled ? null : asset;
+    const effectiveSource =
+      offlineDisabled && source?.provider === 'private_asset_stream' ? null : source;
 
     return {
       lesson: {
@@ -391,8 +406,8 @@ export class OfflineDownloadService {
         teacherName: lesson.teacher_name || '',
         learningObjectives: lesson.learning_objectives || '',
         thumbnailUrl: lesson.thumbnail_url || null,
-        durationSeconds: Number(lesson.duration_seconds || asset?.duration_seconds || 0),
-        hasVideo: Boolean(source || asset),
+        durationSeconds: Number(lesson.duration_seconds || effectiveAsset?.duration_seconds || 0),
+        hasVideo: Boolean(effectiveSource || effectiveAsset),
         isPremium: Boolean(lesson.is_premium),
         locked,
       },
@@ -404,11 +419,22 @@ export class OfflineDownloadService {
         isCompleted: Boolean(progress?.is_completed),
       },
       playbackCapabilities: {
-        hasDownloadableAsset: Boolean(asset),
-        hasOnlinePlayback: Boolean(source),
-        onlineProviderType: source ? (source.provider === 'youtube_unlisted' ? 'online_embedded' : 'protected_stream') : null,
+        hasDownloadableAsset: Boolean(effectiveAsset),
+        hasOnlinePlayback: Boolean(effectiveSource),
+        onlineProviderType: effectiveSource
+          ? effectiveSource.provider === 'youtube_unlisted'
+            ? 'online_embedded'
+            : 'protected_stream'
+          : null,
+        offlineDownloadsEnabled: !offlineDisabled,
+        ...(offlineDisabled
+          ? {
+              offlineDisabledReason:
+                'Offline video downloads and persistent media storage are disabled in the zero-cost client demo.',
+            }
+          : {}),
       },
-      offlineAsset: locked ? null : this._formatPublicAsset(asset),
+      offlineAsset: locked ? null : this._formatPublicAsset(effectiveAsset),
       download: this._formatDownloadRecord(downloadRecord),
       retentionPolicy: this.config.OFFLINE_RETENTION_POLICY || 'wipe_on_logout',
       watermark: sec.watermark,
@@ -429,6 +455,7 @@ export class OfflineDownloadService {
       rawDeviceId,
       publicKeyFingerprint,
     });
+    this._assertOfflineDownloadsEnabled();
     const [assets, existingDownload, meta] = await Promise.all([
       this.store.listLessonVideoAssets(lesson.id, { onlyReady: true }),
       this.store.getActiveStudentDownload({
@@ -439,6 +466,26 @@ export class OfflineDownloadService {
       this._resolveChapterAndSubject(lesson),
     ]);
 
+    const offlineDisabled = Boolean(this.config?.DISABLE_OFFLINE_VIDEO_DOWNLOADS);
+    if (offlineDisabled) {
+      return {
+        lessonId: lesson.id,
+        title: lesson.title,
+        chapterTitle: meta.chapterTitle,
+        subjectTitle: meta.subjectTitle,
+        thumbnailUrl: lesson.thumbnail_url || null,
+        durationSeconds: Number(lesson.duration_seconds || 0),
+        downloadable: false,
+        offlineDownloadsEnabled: false,
+        offlineDisabledReason:
+          'Offline video downloads and persistent media storage are disabled in the zero-cost client demo.',
+        asset: null,
+        variants: [],
+        existingDownload: null,
+        retentionPolicy: this.config.OFFLINE_RETENTION_POLICY || 'wipe_on_logout',
+      };
+    }
+
     const defaultAsset = assets[0] || null;
     return {
       lessonId: lesson.id,
@@ -448,6 +495,7 @@ export class OfflineDownloadService {
       thumbnailUrl: lesson.thumbnail_url || null,
       durationSeconds: Number(lesson.duration_seconds || defaultAsset?.duration_seconds || 0),
       downloadable: Boolean(defaultAsset),
+      offlineDownloadsEnabled: true,
       asset: this._formatPublicAsset(defaultAsset),
       variants: assets.map((a) => this._formatPublicAsset(a)),
       existingDownload: this._formatDownloadRecord(existingDownload),
@@ -478,6 +526,7 @@ export class OfflineDownloadService {
       rawDeviceId,
       publicKeyFingerprint,
     });
+    this._assertOfflineDownloadsEnabled();
     const assets = await this.store.listLessonVideoAssets(lesson.id, { onlyReady: true });
     const asset =
       (qualityLabel ? assets.find((a) => a.quality_label === qualityLabel) : null) || assets[0] || null;
@@ -656,6 +705,7 @@ export class OfflineDownloadService {
       device,
       lessonId: record.lesson_id,
     });
+    this._assertOfflineDownloadsEnabled();
     const asset = await this.store.getLessonVideoAssetById(record.video_asset_id);
     if (!asset || !asset.is_downloadable || asset.transcoding_status !== 'ready') {
       throw new NotFoundError('Authorized offline video asset is unavailable.', 'DOWNLOAD_ASSET_UNAVAILABLE');
@@ -722,6 +772,7 @@ export class OfflineDownloadService {
    * Zero-buffer HTTP 200/206/416 streaming for resumable mobile downloads.
    */
   async streamAuthorizedDownload({ downloadId, downloadToken, req, res }) {
+    this._assertOfflineDownloadsEnabled();
     const claims = this.verifyDownloadToken(downloadToken);
     if (claims.did !== downloadId) {
       throw new ForbiddenError('Download token does not match requested download.', 'DOWNLOAD_TOKEN_MISMATCH');
@@ -861,6 +912,7 @@ export class OfflineDownloadService {
     durationSeconds = 0,
     ipAddress = null,
   }) {
+    this._assertOfflineDownloadsEnabled();
     const lesson = await this.store.getLessonById(lessonId);
     if (!lesson) {
       throw new NotFoundError('Lesson not found.', 'LESSON_NOT_FOUND');
@@ -983,6 +1035,7 @@ export class OfflineDownloadService {
     sha256Checksum,
     ipAddress = null,
   }) {
+    this._assertOfflineDownloadsEnabled();
     const lesson = await this.store.getLessonById(lessonId);
     if (!lesson) throw new NotFoundError('Lesson not found.', 'LESSON_NOT_FOUND');
 

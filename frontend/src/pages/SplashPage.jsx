@@ -1,7 +1,12 @@
 import React from 'react';
 import { Loader2 } from 'lucide-react';
 
-export function SplashPage() {
+export function SplashPage({
+  wakeMessage = '',
+  errorMessage = '',
+  onRetry = null,
+  onGoToLogin = null,
+} = {}) {
   return (
     <div
       style={{
@@ -110,9 +115,68 @@ export function SplashPage() {
           <br />
           Our Mission...
         </div>
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
-          <Loader2 size={28} color="#ffffff" className="spin-loader" />
-          <span style={{ fontSize: '0.84rem', fontWeight: 600, opacity: 0.9 }}>Loading...</span>
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
+          {errorMessage ? (
+            <>
+              <p
+                role="alert"
+                style={{
+                  margin: '0 0 6px',
+                  fontSize: '0.84rem',
+                  fontWeight: 600,
+                  maxWidth: 320,
+                  color: '#fef2f2',
+                }}
+              >
+                {errorMessage}
+              </p>
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
+                {onRetry && (
+                  <button
+                    type="button"
+                    onClick={onRetry}
+                    style={{
+                      border: 'none',
+                      borderRadius: 999,
+                      padding: '9px 18px',
+                      background: '#f5b91a',
+                      color: '#0f214d',
+                      fontWeight: 800,
+                      fontSize: '0.84rem',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Retry Connection
+                  </button>
+                )}
+                {onGoToLogin && (
+                  <button
+                    type="button"
+                    onClick={onGoToLogin}
+                    style={{
+                      border: '1px solid rgba(255,255,255,0.5)',
+                      borderRadius: 999,
+                      padding: '9px 16px',
+                      background: 'transparent',
+                      color: '#ffffff',
+                      fontWeight: 700,
+                      fontSize: '0.84rem',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Sign In Again
+                  </button>
+                )}
+              </div>
+            </>
+          ) : (
+            <>
+              <Loader2 size={28} color="#ffffff" className="spin-loader" />
+              <span style={{ fontSize: '0.84rem', fontWeight: 600, opacity: 0.9 }}>
+                {wakeMessage || 'Loading...'}
+              </span>
+            </>
+          )}
         </div>
       </div>
     </div>

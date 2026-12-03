@@ -75,9 +75,21 @@ export function resolveAuthenticatedHome(subscription, user = null) {
   return '/subscription';
 }
 
+function AuthSplashFallback() {
+  const { wakeMessage, bootstrapError, retryBootstrap, logout } = useAuth();
+  return (
+    <SplashPage
+      wakeMessage={wakeMessage}
+      errorMessage={bootstrapError}
+      onRetry={retryBootstrap}
+      onGoToLogin={bootstrapError ? () => logout() : null}
+    />
+  );
+}
+
 function ProtectedRoute({ children, allowUnverifiedPhone = false }) {
   const { status, user } = useAuth();
-  if (status === 'loading') return <SplashPage />;
+  if (status === 'loading') return <AuthSplashFallback />;
   if (status !== 'authenticated') return <Navigate to="/login" replace />;
   if (!allowUnverifiedPhone && user?.phoneVerified === false) {
     return <Navigate to="/verify-mobile" replace />;
@@ -87,7 +99,7 @@ function ProtectedRoute({ children, allowUnverifiedPhone = false }) {
 
 function SubscriptionRequiredRoute({ children }) {
   const { status, subscription, user } = useAuth();
-  if (status === 'loading') return <SplashPage />;
+  if (status === 'loading') return <AuthSplashFallback />;
   if (status !== 'authenticated') return <Navigate to="/login" replace />;
   if (user?.phoneVerified === false) {
     return <Navigate to="/verify-mobile" replace />;
@@ -100,7 +112,7 @@ function SubscriptionRequiredRoute({ children }) {
 
 function PublicOnlyRoute({ children }) {
   const { status, subscription, user } = useAuth();
-  if (status === 'loading') return <SplashPage />;
+  if (status === 'loading') return <AuthSplashFallback />;
   if (status === 'authenticated') {
     return <Navigate to={resolveAuthenticatedHome(subscription, user)} replace />;
   }
@@ -109,7 +121,7 @@ function PublicOnlyRoute({ children }) {
 
 function SmartFallbackRoute() {
   const { status, subscription, user } = useAuth();
-  if (status === 'loading') return <SplashPage />;
+  if (status === 'loading') return <AuthSplashFallback />;
   if (status !== 'authenticated') return <Navigate to="/" replace />;
   return <Navigate to={resolveAuthenticatedHome(subscription, user)} replace />;
 }

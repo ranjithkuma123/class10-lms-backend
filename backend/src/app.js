@@ -390,7 +390,7 @@ export function createApp({
     dnsLookup: videoImportDnsLookup,
     config,
   });
-  if (config.NODE_ENV !== 'test') {
+  if (config.NODE_ENV !== 'test' && !config.DISABLE_VIDEO_INGESTION) {
     videoImportService.reconcileStaleActiveJobs().catch(() => {});
   }
 

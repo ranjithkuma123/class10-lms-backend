@@ -5,7 +5,7 @@ import {
   resolveUploadedFilePath,
   resolveResourcesUploadDir,
 } from '../repositories/adminStoreExtension.js';
-import { NotFoundError, ValidationError } from '../utils/errors.js';
+import { AppError, NotFoundError, ValidationError } from '../utils/errors.js';
 
 export const CONTENT_STATUSES = ['draft', 'under_review', 'approved', 'scheduled', 'published', 'archived'];
 
@@ -716,6 +716,13 @@ export class AdminCmsService {
     const mimeType = data.mimeType || 'application/pdf';
 
     if (data.contentBase64) {
+      if (this.config?.DISABLE_LOCAL_FILE_UPLOADS) {
+        throw new AppError(
+          'Binary file uploads to ephemeral container disk are disabled in the zero-cost client demo environment (no persistent disk).',
+          503,
+          'EPHEMERAL_STORAGE_DISABLED'
+        );
+      }
       if (!ALLOWED_RESOURCE_MIMES.has(mimeType)) {
         throw new ValidationError(`Unsupported file MIME type: ${mimeType}`);
       }
@@ -787,6 +794,13 @@ export class AdminCmsService {
     if (patch.status !== undefined) dbPatch.status = patch.status;
 
     if (patch.contentBase64) {
+      if (this.config?.DISABLE_LOCAL_FILE_UPLOADS) {
+        throw new AppError(
+          'Binary file uploads to ephemeral container disk are disabled in the zero-cost client demo environment (no persistent disk).',
+          503,
+          'EPHEMERAL_STORAGE_DISABLED'
+        );
+      }
       const mimeType = patch.mimeType || existing.mime_type || 'application/pdf';
       if (!ALLOWED_RESOURCE_MIMES.has(mimeType)) {
         throw new ValidationError(`Unsupported MIME type: ${mimeType}`);

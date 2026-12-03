@@ -89,6 +89,7 @@ export function VideoImportPage() {
   const [chapters, setChapters] = useState([]);
   const [lessons, setLessons] = useState([]);
   const [jobs, setJobs] = useState([]);
+  const [capabilities, setCapabilities] = useState({ videoIngestionEnabled: true, offlineDownloadsEnabled: true });
   const [lessonAssets, setLessonAssets] = useState([]);
 
   const [subjectId, setSubjectId] = useState('');
@@ -120,6 +121,9 @@ export function VideoImportPage() {
     setChapters(chapList);
     setLessons(lessList);
     setJobs(jRes.items || []);
+    if (jRes?.capabilities) {
+      setCapabilities(jRes.capabilities);
+    }
 
     if (!subjectId && subjList[0]?.id) {
       setSubjectId(subjList[0].id);
@@ -315,6 +319,14 @@ export function VideoImportPage() {
       }
     >
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+        {capabilities.videoIngestionEnabled === false && (
+          <div className="xl:col-span-3 rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 text-xs text-amber-900 flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0 text-amber-700" />
+            <span>
+              <strong>Frenzine Video Ingestion &amp; Local MP4 Storage Disabled (Zero-Cost Free Demo):</strong> Render Free has no private background worker or persistent storage disk. Existing ingestion endpoints fail cleanly until paid worker + disk hosting is enabled.
+            </span>
+          </div>
+        )}
         {/* Left: Import Form */}
         <form onSubmit={handleSubmit} className="xl:col-span-2 card-panel p-6 space-y-5">
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -459,7 +471,7 @@ export function VideoImportPage() {
             )}
             <button
               type="submit"
-              disabled={submitting || !lessonId}
+              disabled={submitting || !lessonId || capabilities.videoIngestionEnabled === false}
               className="btn-primary"
             >
               <DownloadCloud className="w-4 h-4" />

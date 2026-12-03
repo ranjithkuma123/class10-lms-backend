@@ -355,6 +355,16 @@ export class VideoImportService {
     this.activeInternalUploads = new Set();
   }
 
+  _assertIngestionEnabled() {
+    if (this.config?.DISABLE_VIDEO_INGESTION) {
+      throw new AppError(
+        'Video URL import and Frenzine worker ingestion are disabled in the zero-cost client demo environment (no private worker or persistent disk).',
+        503,
+        'VIDEO_INGESTION_DISABLED'
+      );
+    }
+  }
+
   verifyInternalWorkerToken(headers = {}) {
     const configured = String(
       this.config.FRENZINE_WORKER_SECRET || this.config.FRENZINE_INTERNAL_SECRET || ''
@@ -544,6 +554,7 @@ export class VideoImportService {
     replaceExisting = false,
     ipAddress = null,
   }) {
+    this._assertIngestionEnabled();
     this.verifyInternalWorkerToken(headers);
 
     const h = {};
@@ -819,7 +830,13 @@ export class VideoImportService {
       if (lesson && admin) assertSubjectScope(admin, lesson.subject_id);
     }
     const rows = await this.store.listVideoImportJobs({ lessonId, status, limit });
-    return { items: rows.map((r) => this.formatJob(r)) };
+    return {
+      items: rows.map((r) => this.formatJob(r)),
+      capabilities: {
+        videoIngestionEnabled: !this.config?.DISABLE_VIDEO_INGESTION,
+        offlineDownloadsEnabled: !this.config?.DISABLE_OFFLINE_VIDEO_DOWNLOADS,
+      },
+    };
   }
 
   async getImportJob({ admin, jobId }) {
@@ -839,6 +856,7 @@ export class VideoImportService {
     replaceExisting = false,
     ipAddress = null,
   }) {
+    this._assertIngestionEnabled();
     const lesson = await this.store.getLessonById(lessonId);
     if (!lesson) {
       throw new NotFoundError('Selected lesson was not found.', 'LESSON_NOT_FOUND');
@@ -938,6 +956,7 @@ export class VideoImportService {
   }
 
   async retryImportJob({ admin, jobId, replaceExisting = true, ipAddress = null }) {
+    this._assertIngestionEnabled();
     const existing = await this.store.getVideoImportJobById(jobId);
     if (!existing) throw new NotFoundError('Video import job not found.', 'IMPORT_JOB_NOT_FOUND');
 

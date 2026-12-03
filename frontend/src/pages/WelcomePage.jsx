@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { wakeUpBackend } from '../services/apiClient.js';
 import {
   ArrowRight,
   BookOpenCheck,
@@ -12,6 +13,10 @@ import {
 
 export function WelcomePage() {
   const navigate = useNavigate();
+
+  useEffect(() => {
+    wakeUpBackend().catch(() => {});
+  }, []);
 
   return (
     <div className="welcome-page">

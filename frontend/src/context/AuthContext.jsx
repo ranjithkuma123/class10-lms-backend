@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useState, useCallback, use
 import {
   clearTokens,
   loadStoredTokens,
+  onServerWakeStatus,
   onUnauthorizedSession,
   saveTokens,
 } from '../services/apiClient.js';
@@ -21,6 +22,8 @@ export function AuthProvider({ children }) {
   const [subscription, setSubscription] = useState(null);
   const [device, setDevice] = useState(null);
   const [sessionAlert, setSessionAlert] = useState(null);
+  const [bootstrapError, setBootstrapError] = useState(null);
+  const [wakeMessage, setWakeMessage] = useState('');
   const userRef = useRef(null);
   userRef.current = user;
 
@@ -34,6 +37,7 @@ export function AuthProvider({ children }) {
 
   const bootstrap = useCallback(async () => {
     setStatus('loading');
+    setBootstrapError(null);
     const tokens = await loadStoredTokens();
     if (!tokens?.accessToken) {
       setUser(null);
@@ -60,10 +64,11 @@ export function AuthProvider({ children }) {
         offlineDownloadService.expireLocalOfflineLease?.({ studentId: data.user.id }).catch(() => {});
       }
     } catch (err) {
-      // Offline restart resilience: preserve authenticated session when device has no internet
-      // so students can open My Downloads and play verified encrypted lessons offline.
       const isNetworkFailure =
         err?.status === 0 ||
+        err?.status === 502 ||
+        err?.status === 503 ||
+        err?.status === 504 ||
         err?.code === 'NETWORK_OFFLINE' ||
         err?.code === 'REQUEST_TIMEOUT' ||
         (typeof navigator !== 'undefined' && navigator.onLine === false);
@@ -81,8 +86,14 @@ export function AuthProvider({ children }) {
               return;
             }
           } catch {
-            // Fall through to unauthenticated
+            // Fall through
           }
+        }
+        if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+          setBootstrapError(
+            err?.message || 'Unable to reach demo server right now. Tap Retry to wake the server.'
+          );
+          return;
         }
       }
 
@@ -96,6 +107,9 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     bootstrap();
+    const unsubWake = onServerWakeStatus((s) => {
+      setWakeMessage(s.waking ? s.message : '');
+    });
     const unsubUnauth = onUnauthorizedSession(async (reason) => {
       const currentUid = userRef.current?.id || '';
       await removeSecureItem(CACHED_SESSION_KEY);
@@ -123,6 +137,7 @@ export function AuthProvider({ children }) {
     window.addEventListener('online', handleOnline);
 
     return () => {
+      unsubWake();
       unsubUnauth();
       window.removeEventListener('online', handleOnline);
     };
@@ -234,6 +249,9 @@ export function AuthProvider({ children }) {
         subscription,
         device,
         sessionAlert,
+        bootstrapError,
+        wakeMessage,
+        retryBootstrap: bootstrap,
         clearSessionAlert: () => setSessionAlert(null),
         login,
         completePreAuthSession,

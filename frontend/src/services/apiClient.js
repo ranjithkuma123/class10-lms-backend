@@ -21,10 +21,42 @@ export class ApiClientError extends Error {
 let inMemoryTokens = null;
 let refreshPromise = null;
 let unauthorizedListeners = new Set();
+let wakeListeners = new Set();
+let slowRequestCount = 0;
+let activeWakePromise = null;
 
 export function onUnauthorizedSession(listener) {
   unauthorizedListeners.add(listener);
   return () => unauthorizedListeners.delete(listener);
+}
+
+export function onServerWakeStatus(listener) {
+  wakeListeners.add(listener);
+  listener({
+    waking: slowRequestCount > 0,
+    message:
+      slowRequestCount > 0
+        ? 'Waking demo server... Free hosting can take 20-50 seconds after idle.'
+        : '',
+  });
+  return () => wakeListeners.delete(listener);
+}
+
+function emitWakeStatus() {
+  const payload = {
+    waking: slowRequestCount > 0,
+    message:
+      slowRequestCount > 0
+        ? 'Waking demo server... Free hosting can take 20-50 seconds after idle.'
+        : '',
+  };
+  for (const fn of wakeListeners) {
+    try {
+      fn(payload);
+    } catch {
+      // ignore listener errors
+    }
+  }
 }
 
 function notifyUnauthorized(reason) {
@@ -59,15 +91,21 @@ export async function clearTokens() {
   await removeSecureItem(TOKEN_STORAGE_KEY);
 }
 
-async function fetchWithTimeout(url, options = {}, timeoutMs = 15000) {
+async function fetchWithTimeout(url, options = {}, timeoutMs = 60000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let markedSlow = false;
+  const slowTimer = setTimeout(() => {
+    markedSlow = true;
+    slowRequestCount += 1;
+    emitWakeStatus();
+  }, 3500);
   try {
     return await fetch(url, { ...options, signal: controller.signal });
   } catch (err) {
     if (err.name === 'AbortError') {
       throw new ApiClientError(
-        'Request timed out on slow network. Please check your connection and retry.',
+        'Server wake-up timed out. Free demo hosting may still be starting — please tap retry.',
         0,
         'REQUEST_TIMEOUT'
       );
@@ -79,7 +117,34 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 15000) {
     );
   } finally {
     clearTimeout(timer);
+    clearTimeout(slowTimer);
+    if (markedSlow) {
+      slowRequestCount = Math.max(0, slowRequestCount - 1);
+      emitWakeStatus();
+    }
   }
+}
+
+export function wakeUpBackend({ timeoutMs = 60000 } = {}) {
+  if (!APP_CONFIG.apiBaseUrl) return Promise.resolve(false);
+  if (activeWakePromise) return activeWakePromise;
+  activeWakePromise = (async () => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(`${APP_CONFIG.apiBaseUrl}/health`, {
+        method: 'GET',
+        signal: controller.signal,
+      });
+      return Boolean(res?.ok);
+    } catch {
+      return false;
+    } finally {
+      clearTimeout(timer);
+      activeWakePromise = null;
+    }
+  })();
+  return activeWakePromise;
 }
 
 async function performSingleFlightRefresh() {
@@ -132,7 +197,7 @@ async function performSingleFlightRefresh() {
 
 export async function apiRequest(
   path,
-  { method = 'GET', body = undefined, auth = true, headers = {}, timeoutMs = 15000 } = {}
+  { method = 'GET', body = undefined, auth = true, headers = {}, timeoutMs = 60000 } = {}
 ) {
   const device = await getDeviceMetadata(APP_CONFIG.appVersion);
   const tokens = auth ? await loadStoredTokens() : null;
@@ -149,17 +214,27 @@ export async function apiRequest(
   });
 
   const execute = async (accessToken) => {
-    const res = await fetchWithTimeout(
-      `${APP_CONFIG.apiBaseUrl}${path}`,
-      {
-        method,
-        headers: buildHeaders(accessToken),
-        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-      },
-      timeoutMs
-    );
-    const json = await res.json().catch(() => ({}));
-    return { res, json };
+    const normalizedMethod = String(method || 'GET').toUpperCase();
+    const maxAttempts = normalizedMethod === 'GET' ? 3 : 1;
+    let lastResult = null;
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      const res = await fetchWithTimeout(
+        `${APP_CONFIG.apiBaseUrl}${path}`,
+        {
+          method: normalizedMethod,
+          headers: buildHeaders(accessToken),
+          ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+        },
+        timeoutMs
+      );
+      const json = await res.json().catch(() => ({}));
+      lastResult = { res, json };
+      if (![502, 503, 504].includes(res.status) || attempt === maxAttempts) {
+        return lastResult;
+      }
+      await new Promise((r) => setTimeout(r, 2500));
+    }
+    return lastResult;
   };
 
   let { res, json } = await execute(tokens?.accessToken);

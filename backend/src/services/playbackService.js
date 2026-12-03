@@ -107,6 +107,13 @@ export class PlaybackService {
   async streamAuthorizedToken({ streamToken, req, res }) {
     const claims = this.verifyStreamToken(streamToken);
     if (claims.aid) {
+      if (this.config?.DISABLE_OFFLINE_VIDEO_DOWNLOADS) {
+        throw new AppError(
+          'Server-hosted MP4 asset streaming is disabled in the zero-cost client demo environment (no persistent storage disk).',
+          503,
+          'OFFLINE_DOWNLOADS_DISABLED'
+        );
+      }
       if (!this.offlineStorageService || typeof this.offlineStorageService.streamAssetToResponse !== 'function') {
         throw new AppError(
           'Private offline asset streaming service is not configured.',
@@ -246,6 +253,14 @@ export class PlaybackService {
 
     let signedStreamUrl = null;
     if (source.provider === 'private_asset_stream') {
+      if (this.config?.DISABLE_OFFLINE_VIDEO_DOWNLOADS) {
+        await this._audit(user.id, device?.id, lessonId, false, 'OFFLINE_DOWNLOADS_DISABLED', ipAddress);
+        throw new AppError(
+          'Server-hosted MP4 streaming is disabled in the zero-cost client demo environment (no persistent storage disk).',
+          503,
+          'OFFLINE_DOWNLOADS_DISABLED'
+        );
+      }
       const streamToken = this.signStreamToken({
         lessonId: lesson.id,
         assetId: source.asset_id,

@@ -1,0 +1,114 @@
+# ==============================================================================
+# Class 10 LMS Zero-Cost Client Demo Staging Blueprint (Render Free + Supabase Free)
+# Project: class10-lms-staging | Supabase Ref: ycaouelfbmxxooaoytxt (ap-northeast-2)
+# Cost Profile: $0.00/month (1 Render Free Web Service + 1 Render Free Static Site)
+# IMPORTANT: autoDeployTrigger is OFF on all services. Production resources untouched.
+# No Persistent Disk, No Paid Private Worker (Frenzine disabled cleanly in free demo).
+# ==============================================================================
+
+services:
+  # ----------------------------------------------------------------------------
+  # 1. LMS Backend API (Render Free Web Service — ephemeral disk only)
+  # ----------------------------------------------------------------------------
+  - type: web
+    name: class10-lms-staging-api
+    runtime: docker
+    dockerfilePath: backend/Dockerfile
+    dockerContext: backend
+    branch: staging
+    region: singapore
+    plan: free
+    autoDeployTrigger: off
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: LMS_ENVIRONMENT
+        value: staging
+      - key: PORT
+        value: "10000"
+      - key: TRUST_PROXY
+        value: "1"
+      - key: PUBLIC_API_BASE_URL
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: SUPABASE_URL
+        value: https://ycaouelfbmxxooaoytxt.supabase.co
+      - key: SUPABASE_ANON_KEY
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: JWT_ACCESS_SECRET
+        sync: false
+      - key: JWT_REFRESH_SECRET
+        sync: false
+      - key: DEVICE_HASH_SECRET
+        sync: false
+      - key: OTP_HASH_SALT
+        sync: false
+      - key: OTP_PROVIDER
+        value: local_test_sandbox
+      - key: ENFORCE_MOBILE_OTP_GATE
+        value: "true"
+      - key: ENFORCE_STRICT_DEVICE_HEADER
+        value: "true"
+      - key: ENFORCE_LOGIN_IDENTITY_CHALLENGE
+        value: "true"
+      - key: SIM_VERIFICATION_PROVIDER
+        value: none
+      - key: FACE_LOGIN_ENFORCEMENT
+        value: required_if_enrolled
+      - key: LOGIN_CHALLENGE_TTL_SECONDS
+        value: "600"
+      - key: SIM_CHALLENGE_TTL_SECONDS
+        value: "120"
+      - key: JWT_ACCESS_TTL
+        value: 15m
+      - key: JWT_REFRESH_TTL_DAYS
+        value: "7"
+      - key: SUBSCRIPTION_PLAN_CODE
+        value: CLASS10_ANNUAL_799
+      - key: MAX_DEVICES_PER_STUDENT
+        value: "1"
+      - key: CONCURRENT_SESSION_WINDOW_MINUTES
+        value: "10"
+      - key: STAGING_PAYMENT_PROVIDER
+        value: mock
+      - key: RAZORPAY_MODE
+        value: test
+      - key: VIDEO_STORAGE_PROVIDER
+        value: none
+      - key: OFFLINE_VIDEO_STORAGE_PROVIDER
+        value: persistent_disk
+      - key: DISABLE_VIDEO_INGESTION
+        value: "true"
+      - key: DISABLE_OFFLINE_VIDEO_DOWNLOADS
+        value: "true"
+      - key: DISABLE_LOCAL_FILE_UPLOADS
+        value: "true"
+      - key: GOOGLE_PLAY_PACKAGE_NAME
+        value: in.class10lms.ssc
+      - key: INTEGRITY_DISTRIBUTION_MODE
+        value: sideload
+      - key: INTEGRITY_ENFORCEMENT_MODE
+        value: monitor
+
+  # ----------------------------------------------------------------------------
+  # 2. Admin Portal Static Site (Free Tier — zero secrets)
+  # ----------------------------------------------------------------------------
+  - type: web
+    name: class10-lms-admin-staging
+    runtime: static
+    rootDir: admin-portal
+    branch: staging
+    autoDeployTrigger: off
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: VITE_API_BASE_URL
+        sync: false
