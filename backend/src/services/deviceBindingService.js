@@ -41,6 +41,13 @@ export class DeviceBindingService {
       throw new ForbiddenError('Valid Android device identifier is required.', 'DEVICE_ID_REQUIRED');
     }
 
+    if (this.loginChallengeService.hashDeviceId(rawDeviceId) !== challenge.device_id_hash) {
+      throw new ForbiddenError(
+        'Device identifier does not match the active login verification challenge.',
+        'CHALLENGE_DEVICE_MISMATCH'
+      );
+    }
+
     const deviceIdHash = this.deviceService.hashDeviceId(rawDeviceId);
     const existing = await this.store.getDeviceByUserAndHash(user.id, deviceIdHash);
 
@@ -159,11 +166,15 @@ export class DeviceBindingService {
         throw new UnauthorizedError('Device ECDSA challenge-response signature invalid.', 'INVALID_DEVICE_SIGNATURE');
       }
       signatureVerified = true;
-    } else if (existing?.keystore_backed && existing?.public_key_spki && !signature) {
-      // If device was hardware-bound with Keystore SPKI and caller omitted signature when challenge was issued
-      if (deviceChallengeNonce) {
-        throw new UnauthorizedError('Cryptographic signature is required for Keystore-bound device.', 'INVALID_DEVICE_SIGNATURE');
-      }
+    } else if (
+      (existing?.keystore_backed && existing?.public_key_spki) ||
+      (device?.keystoreBacked && device?.publicKeySpki)
+    ) {
+      await this.store.updateLoginChallenge(challenge.id, { device_status: 'failed' });
+      throw new UnauthorizedError(
+        'Cryptographic ECDSA signature and challenge nonce are required for Keystore-bound device verification.',
+        'INVALID_DEVICE_SIGNATURE'
+      );
     }
 
     const nowIso = new Date().toISOString();

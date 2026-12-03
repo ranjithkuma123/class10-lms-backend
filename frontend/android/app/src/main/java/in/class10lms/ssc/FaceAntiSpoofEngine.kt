@@ -95,21 +95,25 @@ object FaceAntiSpoofEngine {
 
         val stepX = max(1, width / 64)
         val stepY = max(1, height / 64)
+        val maxY = height - max(2, stepY)
+        val maxX = width - max(2, stepX)
 
         var y = 2
-        while (y < height - 2) {
+        while (y < maxY) {
             val rowOffset = y * rowStride
             var x = 2
-            while (x < width - 2) {
+            while (x < maxX) {
                 val idx = rowOffset + x
-                if (idx + rowStride + 2 < yBytes.size) {
+                val rightIdx = idx + stepX
+                val downIdx = idx + rowStride * stepY
+                if (idx >= 0 && rightIdx < yBytes.size && downIdx < yBytes.size) {
                     val center = yBytes[idx].toInt() and 0xFF
                     sumLuma += center
                     count++
                     if (center >= 248) glarePixels++
 
-                    val right = yBytes[idx + stepX].toInt() and 0xFF
-                    val down = yBytes[idx + rowStride * stepY].toInt() and 0xFF
+                    val right = yBytes[rightIdx].toInt() and 0xFF
+                    val down = yBytes[downIdx].toInt() and 0xFF
                     val dx = abs(center - right)
                     val dy = abs(center - down)
                     gradEnergy += (dx + dy) / 2.0

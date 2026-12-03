@@ -16,11 +16,21 @@
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
 
-# Keep LMS Native Activities & Security Manager
+# Keep LMS Native Activities, Face Auth Engine & Security Manager
 -keep class in.class10lms.ssc.MainActivity { *; }
 -keep class in.class10lms.ssc.LmsMedia3PlayerActivity { *; }
+-keep class in.class10lms.ssc.Class10SecurityPlugin** { *; }
+-keep class in.class10lms.ssc.Class10FaceAuthPlugin** { *; }
+-keep class in.class10lms.ssc.Class10OfflineDownloadPlugin** { *; }
+-keep class in.class10lms.ssc.Class10MediaPlayerPlugin** { *; }
+-keep class in.class10lms.ssc.FaceAntiSpoofEngine** { *; }
 -keep class in.class10lms.ssc.ScreenCaptureProtectionManager** { *; }
 -keep class in.class10lms.ssc.ScreenProtection** { *; }
+
+# Keep Google ML Kit & CameraX classes used by live face liveness capture
+-keep class com.google.mlkit.** { *; }
+-dontwarn com.google.mlkit.**
+-keep class androidx.camera.** { *; }
 
 # Keep LMS Offline Cryptography, Media3 Custom DataSource & Vault Models
 -keep class in.class10lms.ssc.EncryptedOfflineDataSource** { *; }

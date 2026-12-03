@@ -98,9 +98,26 @@ export function createLoginChallengeMiddleware({ store, loginChallengeService })
         bearerToken ||
         String(req.body?.loginChallengeToken || '').trim();
 
-      const rawDeviceId = req.get('x-device-id') || req.body?.device?.deviceId || null;
-      const deviceKeyFingerprint =
-        req.get('x-device-key-fingerprint') || req.body?.device?.publicKeyFingerprint || null;
+      const headerDeviceId = String(req.get('x-device-id') || '').trim();
+      const bodyDeviceId = String(req.body?.device?.deviceId || '').trim();
+      if (headerDeviceId && bodyDeviceId && headerDeviceId !== bodyDeviceId) {
+        throw new UnauthorizedError(
+          'Device identifier in request body does not match X-Device-Id header.',
+          'CHALLENGE_DEVICE_MISMATCH'
+        );
+      }
+
+      const headerFingerprint = String(req.get('x-device-key-fingerprint') || '').trim();
+      const bodyFingerprint = String(req.body?.device?.publicKeyFingerprint || '').trim();
+      if (headerFingerprint && bodyFingerprint && headerFingerprint !== bodyFingerprint) {
+        throw new UnauthorizedError(
+          'Device Keystore fingerprint in request body does not match header.',
+          'CHALLENGE_DEVICE_KEY_MISMATCH'
+        );
+      }
+
+      const rawDeviceId = headerDeviceId || bodyDeviceId || null;
+      const deviceKeyFingerprint = headerFingerprint || bodyFingerprint || null;
 
       const challenge = await loginChallengeService.verifyChallengeToken({
         token,

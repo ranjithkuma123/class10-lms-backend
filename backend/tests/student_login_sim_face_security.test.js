@@ -72,12 +72,14 @@ async function setupStudent({ app, store, email, phone, device, enrollFace = fal
       .post('/api/v1/auth/face/challenge')
       .set('Authorization', `Bearer ${accessToken}`)
       .set('X-Device-Id', device.deviceId)
+      .set('X-Device-Key-Fingerprint', device.publicKeyFingerprint)
       .send({ attemptType: 'enrollment' });
     expect(ch.status).toBe(200);
     const enr = await request(app)
       .post('/api/v1/auth/face/enroll')
       .set('Authorization', `Bearer ${accessToken}`)
       .set('X-Device-Id', device.deviceId)
+      .set('X-Device-Key-Fingerprint', device.publicKeyFingerprint)
       .send({
         challengeNonce: ch.body.data.challengeNonce,
         consentGranted: true,
@@ -126,6 +128,7 @@ describe('Master Student Login Identity Verification (SIM SNA + Face Liveness + 
   beforeEach(() => {
     config = makeTestConfig({
       ENFORCE_LOGIN_IDENTITY_CHALLENGE: true,
+      ENFORCE_STRICT_DEVICE_HEADER: true,
       SIM_VERIFICATION_PROVIDER: 'local_test_mock',
       SIM_CALLBACK_HMAC_SECRET: 'test-sim-callback-hmac-secret-32-chars-min',
     });
@@ -638,6 +641,24 @@ describe('Master Student Login Identity Verification (SIM SNA + Face Liveness + 
         challengesPassed: fChal.body.data.steps,
       });
 
+    // Step 4 security check: Omitting ECDSA signature & nonce on Keystore-bound device MUST fail
+    const noSigDev = await request(app)
+      .post('/api/v1/student/auth/device/verify')
+      .set('X-Login-Challenge-Token', tok)
+      .set('X-Device-Id', devA.deviceId)
+      .send({
+        device: {
+          deviceId: devA.deviceId,
+          deviceName: devA.deviceName,
+          platform: 'android',
+          publicKeySpki: devA.publicKeySpki,
+          publicKeyFingerprint: devA.publicKeyFingerprint,
+          keystoreBacked: true,
+        },
+      });
+    expect(noSigDev.status).toBe(401);
+    expect(noSigDev.body.error.code).toBe('INVALID_DEVICE_SIGNATURE');
+
     // Step 4: Device Keystore Challenge-Response
     const dChal = await request(app)
       .post('/api/v1/student/auth/device/challenge')
@@ -671,6 +692,21 @@ describe('Master Student Login Identity Verification (SIM SNA + Face Liveness + 
     expect(dVer.status).toBe(200);
     expect(dVer.body.data.signatureVerified).toBe(true);
 
+    // Step 6 security check: Swapping body deviceId vs X-Device-Id header MUST fail
+    const swappedComplete = await request(app)
+      .post('/api/v1/student/auth/complete')
+      .set('X-Login-Challenge-Token', tok)
+      .set('X-Device-Id', devA.deviceId)
+      .send({
+        device: {
+          deviceId: devB.deviceId,
+          deviceName: devB.deviceName,
+          platform: 'android',
+        },
+      });
+    expect(swappedComplete.status).toBe(401);
+    expect(swappedComplete.body.error.code).toBe('CHALLENGE_DEVICE_MISMATCH');
+
     // Step 6: Complete Login -> issues Express JWT
     const done = await request(app)
       .post('/api/v1/student/auth/complete')
@@ -691,10 +727,26 @@ describe('Master Student Login Identity Verification (SIM SNA + Face Liveness + 
     expect(done.body.data.verificationSummary.faceStatus).toBe('verified');
     expect(done.body.data.verificationSummary.deviceStatus).toBe('verified');
 
-    const me = await request(app)
+    // Protected API requires X-Device-Key-Fingerprint when Keystore-bound & strict device headers active
+    const meMissingKey = await request(app)
       .get('/api/v1/auth/me')
       .set('Authorization', `Bearer ${done.body.data.tokens.accessToken}`)
       .set('X-Device-Id', devA.deviceId);
+    expect(meMissingKey.status).toBe(401);
+    expect(meMissingKey.body.error.code).toBe('DEVICE_KEY_REQUIRED');
+
+    const refreshMissingKey = await request(app)
+      .post('/api/v1/auth/refresh')
+      .set('X-Device-Id', devA.deviceId)
+      .send({ refreshToken: done.body.data.tokens.refreshToken, deviceId: devA.deviceId });
+    expect(refreshMissingKey.status).toBe(403);
+    expect(refreshMissingKey.body.error.code).toBe('DEVICE_KEY_REQUIRED');
+
+    const me = await request(app)
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${done.body.data.tokens.accessToken}`)
+      .set('X-Device-Id', devA.deviceId)
+      .set('X-Device-Key-Fingerprint', devA.publicKeyFingerprint);
     expect(me.status).toBe(200);
 
     // 4 & 8. Device 2 login attempt blocked at Device Verify stage (MAX_DEVICES_PER_STUDENT=1)

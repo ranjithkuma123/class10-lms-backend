@@ -27,9 +27,11 @@ const envSchema = z.object({
   CONCURRENT_SESSION_WINDOW_MINUTES: z.coerce.number().int().min(1).max(120).default(10),
 
   RAZORPAY_MODE: z.enum(['test', 'live']).default('test'),
-  RAZORPAY_KEY_ID: z.string().min(8, 'RAZORPAY_KEY_ID is required'),
-  RAZORPAY_KEY_SECRET: z.string().min(8, 'RAZORPAY_KEY_SECRET is required'),
-  RAZORPAY_WEBHOOK_SECRET: z.string().min(8, 'RAZORPAY_WEBHOOK_SECRET is required'),
+  RAZORPAY_KEY_ID: z.string().optional().default(''),
+  RAZORPAY_KEY_SECRET: z.string().optional().default(''),
+  RAZORPAY_WEBHOOK_SECRET: z.string().optional().default(''),
+  STAGING_PAYMENT_PROVIDER: z.enum(['razorpay', 'mock']).default('razorpay'),
+  STAGING_MOCK_ALLOWED_EMAILS: z.string().optional().default(''),
 
   GOOGLE_PLAY_PACKAGE_NAME: z.string().default('in.class10lms.ssc'),
   GOOGLE_CLOUD_PROJECT_NUMBER: z.string().optional().default(''),
@@ -169,6 +171,39 @@ export function loadEnv(rawEnv = process.env) {
       'Invalid backend environment configuration: OTP_HASH_SALT (min 32 chars) is required in staging'
     );
   }
+
+  const resolvedPaymentProvider = data.STAGING_PAYMENT_PROVIDER || 'razorpay';
+  if (resolvedPaymentProvider === 'mock') {
+    if (resolvedLmsEnvironment === 'production') {
+      throw new Error(
+        'Invalid backend environment configuration: STAGING_PAYMENT_PROVIDER=mock is strictly forbidden in production'
+      );
+    }
+    const allowInTest =
+      resolvedLmsEnvironment === 'test' &&
+      data.NODE_ENV === 'test' &&
+      String(rawEnv.ALLOW_STAGING_PAYMENT_MOCK_IN_TEST || '').toLowerCase() === 'true';
+    if (resolvedLmsEnvironment !== 'staging' && !allowInTest) {
+      throw new Error(
+        'Invalid backend environment configuration: STAGING_PAYMENT_PROVIDER=mock is permitted only when LMS_ENVIRONMENT=staging'
+      );
+    }
+  } else {
+    const missingRzp = [];
+    if (String(data.RAZORPAY_KEY_ID || '').trim().length < 8) {
+      missingRzp.push('RAZORPAY_KEY_ID is required');
+    }
+    if (String(data.RAZORPAY_KEY_SECRET || '').trim().length < 8) {
+      missingRzp.push('RAZORPAY_KEY_SECRET is required');
+    }
+    if (String(data.RAZORPAY_WEBHOOK_SECRET || '').trim().length < 8) {
+      missingRzp.push('RAZORPAY_WEBHOOK_SECRET is required');
+    }
+    if (missingRzp.length > 0) {
+      throw new Error(`Invalid backend environment configuration: ${missingRzp.join('; ')}`);
+    }
+  }
+
   if (resolvedLmsEnvironment === 'production') {
     if (explicitOtpProvider === 'local_test_sandbox') {
       throw new Error(
@@ -200,6 +235,11 @@ export function loadEnv(rawEnv = process.env) {
     LMS_ENVIRONMENT: resolvedLmsEnvironment,
     OTP_PROVIDER: resolvedOtpProvider,
     OTP_HASH_SALT: trimmedOtpSalt,
+    STAGING_PAYMENT_PROVIDER: resolvedPaymentProvider,
+    stagingMockAllowedEmails: String(data.STAGING_MOCK_ALLOWED_EMAILS || '')
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean),
     ALLOW_SANDBOX_OTP_IN_PROD: false,
     ENFORCE_MOBILE_OTP_GATE:
       data.ENFORCE_MOBILE_OTP_GATE !== undefined

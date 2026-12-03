@@ -256,7 +256,8 @@ class Class10FaceAuthPlugin : Plugin() {
 
                 var currentStepIdx = 0
                 var prevYaw = 0f
-                var sawPrevYaw = false
+                var prevPitch = 0f
+                var sawPrevPose = false
                 var totalPoseDelta = 0f
                 var sawEyesClosed = false
                 var goodFramesCount = 0
@@ -334,11 +335,12 @@ class Class10FaceAuthPlugin : Plugin() {
                             val face = faces[0]
                             val yaw = face.headEulerAngleY
                             val pitch = face.headEulerAngleX
-                            if (sawPrevYaw) {
-                                totalPoseDelta += abs(yaw - prevYaw)
+                            if (sawPrevPose) {
+                                totalPoseDelta += abs(yaw - prevYaw) + abs(pitch - prevPitch)
                             }
                             prevYaw = yaw
-                            sawPrevYaw = true
+                            prevPitch = pitch
+                            sawPrevPose = true
 
                             val leftOpen = face.leftEyeOpenProbability
                             val rightOpen = face.rightEyeOpenProbability

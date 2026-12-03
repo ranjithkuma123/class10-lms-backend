@@ -420,6 +420,17 @@ export class DeviceService {
       );
     }
     if (
+      this.config.ENFORCE_STRICT_DEVICE_HEADER &&
+      device.keystore_backed &&
+      device.public_key_fingerprint &&
+      !publicKeyFingerprint
+    ) {
+      throw new ForbiddenError(
+        'Device Keystore public key fingerprint header is required.',
+        'DEVICE_KEY_REQUIRED'
+      );
+    }
+    if (
       device.public_key_fingerprint &&
       publicKeyFingerprint &&
       device.public_key_fingerprint !== publicKeyFingerprint

@@ -132,8 +132,11 @@ export function CheckoutPage() {
     try {
       const order = await lmsApi.createPaymentOrder(plan.code);
 
-      // Strictly local development preview handler for mock `order_dev_*` orders (never in production)
-      if (APP_CONFIG.isDevelopment && String(order.orderId).startsWith('order_dev_')) {
+      // Strictly local development preview OR staging build with explicit staging_mock provider
+      if (
+        (APP_CONFIG.isStaging && order.provider === 'staging_mock') ||
+        (APP_CONFIG.isDevelopment && String(order.orderId).startsWith('order_dev_'))
+      ) {
         setDevOrder(order);
         setProcessing(false);
         return;
@@ -256,6 +259,40 @@ export function CheckoutPage() {
     setProcessing(true);
     setError(null);
     try {
+      if (APP_CONFIG.isStaging && devOrder.provider === 'staging_mock') {
+        const res = await lmsApi.completeStagingMockPayment({
+          orderId: devOrder.orderId,
+          outcome,
+          method,
+        });
+        if (outcome === 'failed' || !res?.verified) {
+          setProcessing(false);
+          navigate('/payment/failure', {
+            replace: true,
+            state: {
+              planCode: devOrder.plan.code,
+              orderId: devOrder.orderId,
+              paymentId: res?.transaction?.paymentId || null,
+              errorMessage: res?.transaction?.failureReason || 'Simulated staging payment failed.',
+            },
+          });
+          return;
+        }
+        await refreshProfile().catch(() => {});
+        navigate('/payment/success', {
+          replace: true,
+          state: {
+            orderId: devOrder.orderId,
+            paymentId: res?.transaction?.paymentId || null,
+            plan: devOrder.plan,
+            amountRupees: devOrder.amountRupees,
+            transaction: res?.transaction || null,
+            subscription: res?.subscription || null,
+          },
+        });
+        return;
+      }
+
       const sim = await lmsApi.simulateDevRazorpayOutcome({
         orderId: devOrder.orderId,
         outcome,
@@ -421,10 +458,14 @@ export function CheckoutPage() {
                 }}
               >
                 <div style={{ fontWeight: 800, fontSize: '0.9rem', color: '#0f214d', marginBottom: 6 }}>
-                  Local Test Order Ready: {devOrder.orderId}
+                  {devOrder.provider === 'staging_mock'
+                    ? `Staging Mock Payment Ready: ${devOrder.orderId}`
+                    : `Local Test Order Ready: ${devOrder.orderId}`}
                 </div>
                 <p style={{ margin: '0 0 10px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                  Choose a Razorpay Test Mode outcome to test full signature &amp; routing flow:
+                  {devOrder.provider === 'staging_mock'
+                    ? 'Server-validated staging payment simulator (staging_mock only):'
+                    : 'Choose a Razorpay Test Mode outcome to test full signature & routing flow:'}
                 </p>
                 <div style={{ display: 'grid', gap: 8 }}>
                   <button
@@ -443,14 +484,16 @@ export function CheckoutPage() {
                   >
                     Simulate Card 3D-Secure Success
                   </button>
-                  <button
-                    type="button"
-                    className="btn btn-outline btn-block"
-                    disabled={processing}
-                    onClick={() => handleDevSimulate({ outcome: 'pending', method: 'upi' })}
-                  >
-                    Simulate Pending Bank Verification
-                  </button>
+                  {devOrder.provider !== 'staging_mock' && (
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-block"
+                      disabled={processing}
+                      onClick={() => handleDevSimulate({ outcome: 'pending', method: 'upi' })}
+                    >
+                      Simulate Pending Bank Verification
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="btn btn-soft-danger btn-block"

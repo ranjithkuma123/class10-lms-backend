@@ -6,6 +6,7 @@ import {
   NotFoundError,
   ValidationError,
 } from '../utils/errors.js';
+import { isStagingMockPaymentEnabled } from './stagingMockPaymentProvider.js';
 
 export function formatPlanDto(plan) {
   if (!plan) return null;
@@ -80,8 +81,15 @@ export function formatPaymentTxDto(tx, planOverride = null) {
   const failure = payload.failure && typeof payload.failure === 'object' ? payload.failure : {};
   const gatewayPayment = payload.payload?.payment?.entity || payload.payment || {};
 
+  const inferredProvider =
+    payload.provider ||
+    (String(tx.razorpay_order_id || '').startsWith('order_stg_mock_')
+      ? 'staging_mock'
+      : 'razorpay');
+
   return {
     id: tx.id,
+    provider: inferredProvider,
     orderId: tx.razorpay_order_id,
     paymentId: tx.razorpay_payment_id || null,
     amountPaise: tx.amount_paise,
@@ -240,10 +248,15 @@ export class SubscriptionService {
 }
 
 export class PaymentService {
-  constructor({ store, paymentGateway, config }) {
+  constructor({ store, paymentGateway, stagingMockProvider = null, config }) {
     this.store = store;
     this.paymentGateway = paymentGateway;
+    this.stagingMockProvider = stagingMockProvider;
     this.config = config;
+  }
+
+  _isStagingMockActive() {
+    return Boolean(this.stagingMockProvider && isStagingMockPaymentEnabled(this.config));
   }
 
   async listPlans() {
@@ -252,14 +265,30 @@ export class PaymentService {
   }
 
   async createOrder({ user, planCode }) {
-    const mode = this.config.RAZORPAY_MODE || 'test';
-    const keyId = String(this.config.RAZORPAY_KEY_ID || '');
-    const isTestKey = keyId.startsWith('rzp_test_');
-    if (mode !== 'live' && !isTestKey) {
+    const useStagingMock = this._isStagingMockActive();
+    if (this.config?.STAGING_PAYMENT_PROVIDER === 'mock' && !useStagingMock) {
       throw new ForbiddenError(
-        'Live payment transactions are disabled while RAZORPAY_MODE=test. Configure rzp_test_ API keys.',
-        'TEST_MODE_ONLY'
+        'Staging mock payment provider is permitted only when LMS_ENVIRONMENT=staging and STAGING_PAYMENT_PROVIDER=mock.',
+        'STAGING_MOCK_DISABLED'
       );
+    }
+
+    let mode = this.config.RAZORPAY_MODE || 'test';
+    let isTestKey = false;
+    if (useStagingMock) {
+      this.stagingMockProvider.assertAllowed();
+      this.stagingMockProvider.assertAuthorizedTestAccount(user);
+      mode = 'staging_mock';
+      isTestKey = true;
+    } else {
+      const keyId = String(this.config.RAZORPAY_KEY_ID || '');
+      isTestKey = keyId.startsWith('rzp_test_');
+      if (mode !== 'live' && !isTestKey) {
+        throw new ForbiddenError(
+          'Live payment transactions are disabled while RAZORPAY_MODE=test. Configure rzp_test_ API keys.',
+          'TEST_MODE_ONLY'
+        );
+      }
     }
 
     const code = planCode || this.config.SUBSCRIPTION_PLAN_CODE;
@@ -271,16 +300,28 @@ export class PaymentService {
     }
 
     const receipt = `c10_${user.id.slice(0, 8)}_${Date.now().toString(36)}`.slice(0, 40);
-    const rzpOrder = await this.paymentGateway.createOrder({
-      amountPaise: plan.price_paise,
-      currency: plan.currency,
-      receipt,
-      notes: {
-        userId: user.id,
-        studentCode: user.student_code,
-        planCode: plan.code,
-      },
-    });
+    const gatewayOrder = useStagingMock
+      ? await this.stagingMockProvider.createOrder({
+          userId: user.id,
+          amountPaise: plan.price_paise,
+          currency: plan.currency,
+          receipt,
+          notes: {
+            userId: user.id,
+            studentCode: user.student_code,
+            planCode: plan.code,
+          },
+        })
+      : await this.paymentGateway.createOrder({
+          amountPaise: plan.price_paise,
+          currency: plan.currency,
+          receipt,
+          notes: {
+            userId: user.id,
+            studentCode: user.student_code,
+            planCode: plan.code,
+          },
+        });
 
     const subscription = await this.store.createSubscription({
       user_id: user.id,
@@ -294,20 +335,33 @@ export class PaymentService {
       user_id: user.id,
       subscription_id: subscription.id,
       plan_id: plan.id,
-      razorpay_order_id: rzpOrder.id,
+      razorpay_order_id: gatewayOrder.id,
       amount_paise: plan.price_paise,
       currency: plan.currency,
       status: 'created',
+      ...(useStagingMock
+        ? {
+            raw_webhook_payload: {
+              provider: 'staging_mock',
+              mockState: 'created',
+              receipt,
+              mockServerNonce: gatewayOrder.mockServerNonce,
+              createdAt: new Date().toISOString(),
+            },
+          }
+        : {}),
     });
 
     return {
-      orderId: rzpOrder.id,
+      orderId: gatewayOrder.id,
       transactionId: tx.id,
       subscriptionId: subscription.id,
+      provider: useStagingMock ? 'staging_mock' : 'razorpay',
+      isStagingMock: useStagingMock,
       amountPaise: plan.price_paise,
       amountRupees: Math.round(plan.price_paise / 100),
       currency: plan.currency,
-      razorpayKeyId: this.config.RAZORPAY_KEY_ID,
+      razorpayKeyId: useStagingMock ? null : this.config.RAZORPAY_KEY_ID,
       isTestMode: isTestKey,
       mode,
       supportedMethods: ['upi', 'card'],
@@ -325,10 +379,174 @@ export class PaymentService {
     };
   }
 
+  async completeStagingMockPayment({ user, orderId, outcome, method = 'upi', amountPaise = null }) {
+    if (!this._isStagingMockActive()) {
+      throw new ForbiddenError(
+        'Staging mock payment endpoint is disabled outside LMS_ENVIRONMENT=staging with STAGING_PAYMENT_PROVIDER=mock.',
+        'STAGING_MOCK_DISABLED'
+      );
+    }
+
+    this.stagingMockProvider.assertAllowed();
+    this.stagingMockProvider.assertAuthorizedTestAccount(user);
+
+    const tx = await this.store.getPaymentByOrderId(orderId);
+    if (!tx || tx.user_id !== user.id) {
+      throw new NotFoundError('Payment order not found for this student', 'ORDER_NOT_FOUND');
+    }
+
+    const existingPayload =
+      tx.raw_webhook_payload && typeof tx.raw_webhook_payload === 'object'
+        ? tx.raw_webhook_payload
+        : {};
+    if (
+      existingPayload.provider !== 'staging_mock' &&
+      !String(tx.razorpay_order_id || '').startsWith('order_stg_mock_')
+    ) {
+      throw new ForbiddenError(
+        'Non-mock payment orders cannot be processed through the staging mock endpoint.',
+        'PROVIDER_MISMATCH'
+      );
+    }
+
+    const plan = this.store.getPlanById ? await this.store.getPlanById(tx.plan_id) : null;
+
+    if (tx.status === 'refunded') {
+      throw new ConflictError('This payment order has already been refunded.', 'PAYMENT_REFUNDED');
+    }
+    if (tx.status === 'captured') {
+      if (outcome === 'failed') {
+        throw new ConflictError(
+          'Captured payment order cannot be transitioned to failed.',
+          'PAYMENT_ALREADY_CAPTURED'
+        );
+      }
+      const sub = await this.store.getLatestSubscription(user.id);
+      return {
+        verified: true,
+        alreadyProcessed: true,
+        status: 'captured',
+        provider: 'staging_mock',
+        transaction: formatPaymentTxDto(tx, plan),
+        subscription: buildSubscriptionSummary(sub),
+      };
+    }
+
+    let gwResult;
+    try {
+      gwResult = await this.stagingMockProvider.executeSimulatedPayment({
+        tx,
+        userId: user.id,
+        outcome,
+        method,
+        amountPaise,
+      });
+    } catch (err) {
+      if (err?.code === 'PAYMENT_AMOUNT_TAMPERING') {
+        await this.store.logSecurityEvent({
+          user_id: user.id,
+          event_type: 'PAYMENT_AMOUNT_TAMPERING',
+          severity: 'critical',
+          details_json: {
+            provider: 'staging_mock',
+            orderId,
+            expectedAmount: tx.amount_paise,
+            submittedAmount: amountPaise,
+          },
+        });
+      }
+      throw err;
+    }
+
+    if (
+      !gwResult?.verifiedByServer ||
+      gwResult.order_id !== orderId ||
+      Number(gwResult.amount) !== Number(tx.amount_paise) ||
+      !this.stagingMockProvider.verifyServerProof({
+        tx,
+        paymentId: gwResult.id,
+        amountPaise: gwResult.amount,
+        outcome: gwResult.status,
+        serverProof: gwResult.serverProof,
+      })
+    ) {
+      throw new ForbiddenError(
+        'Server-side staging mock verification failed.',
+        'MOCK_VERIFICATION_FAILED'
+      );
+    }
+
+    if (gwResult.status === 'failed') {
+      const updatedTx = await this.store.updatePaymentTransaction(tx.id, {
+        status: 'failed',
+        razorpay_payment_id: gwResult.id,
+        webhook_event_id: gwResult.eventId,
+        raw_webhook_payload: {
+          ...existingPayload,
+          provider: 'staging_mock',
+          mockState: 'failed',
+          method: gwResult.method,
+          verifiedByServer: true,
+          failure: {
+            code: 'STAGING_MOCK_FAILED',
+            description: 'Simulated payment failure in staging_mock provider.',
+            reason: 'staging_mock_failed',
+            recordedAt: new Date().toISOString(),
+          },
+        },
+      });
+      if (tx.subscription_id) {
+        await this.store.updateSubscription(tx.subscription_id, { status: 'failed' });
+      }
+      await this.store.logSecurityEvent({
+        user_id: user.id,
+        event_type: 'STAGING_MOCK_PAYMENT_FAILED',
+        severity: 'info',
+        details_json: { orderId, paymentId: gwResult.id, provider: 'staging_mock' },
+      });
+      const latestSub = await this.store.getLatestSubscription(user.id);
+      return {
+        verified: false,
+        alreadyProcessed: false,
+        status: 'failed',
+        provider: 'staging_mock',
+        transaction: formatPaymentTxDto(updatedTx, plan),
+        subscription: buildSubscriptionSummary(latestSub),
+      };
+    }
+
+    const activated = await this._activateFromPayment(tx, {
+      razorpayPaymentId: gwResult.id,
+      method: gwResult.method,
+      webhookEventId: gwResult.eventId,
+      webhookPayload: {
+        ...existingPayload,
+        provider: 'staging_mock',
+        mockState: 'captured',
+        verifiedByServer: true,
+        serverProof: gwResult.serverProof,
+      },
+    });
+    return {
+      ...activated,
+      provider: 'staging_mock',
+    };
+  }
+
   async verifyPayment({ userId, razorpayOrderId, razorpayPaymentId, razorpaySignature }) {
     const tx = await this.store.getPaymentByOrderId(razorpayOrderId);
     if (!tx || tx.user_id !== userId) {
       throw new NotFoundError('Payment order not found for this student', 'ORDER_NOT_FOUND');
+    }
+
+    if (
+      tx.raw_webhook_payload?.provider === 'staging_mock' ||
+      String(razorpayOrderId).startsWith('order_stg_mock_')
+    ) {
+      throw new ForbiddenError(
+        'Client-submitted signature proof cannot activate staging_mock payments.',
+        'MOCK_CLIENT_PROOF_REJECTED'
+      );
     }
 
     if (tx.status === 'refunded') {
@@ -644,6 +862,15 @@ export class PaymentService {
     const tx = await this.store.getPaymentByOrderId(orderId);
     if (!tx) {
       return { handled: false, reason: 'order_not_found' };
+    }
+    if (
+      tx.raw_webhook_payload?.provider === 'staging_mock' ||
+      String(orderId).startsWith('order_stg_mock_')
+    ) {
+      throw new ForbiddenError(
+        'Razorpay webhooks cannot modify staging_mock payment orders.',
+        'PROVIDER_MISMATCH'
+      );
     }
 
     const existingPayload =

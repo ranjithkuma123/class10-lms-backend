@@ -36,16 +36,19 @@ function resolveDefaultApiBaseUrl() {
 const resolvedApiBaseUrl = resolveDefaultApiBaseUrl().replace(/\/$/, '');
 const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL || '').trim().replace(/\/$/, '');
 const supabaseAnonKey = (import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim();
+const appEnv = (import.meta.env.VITE_APP_ENV || '').trim().toLowerCase();
 
 export const APP_CONFIG = {
   apiBaseUrl: resolvedApiBaseUrl,
   supabaseUrl,
   supabaseAnonKey,
   isDirectSupabaseEnabled: Boolean(supabaseUrl && supabaseAnonKey),
+  appEnv,
   appName: import.meta.env.VITE_APP_NAME || 'Class 10 SSC LMS',
   appVersion: import.meta.env.VITE_APP_VERSION || '1.0.0',
   supportEmail: import.meta.env.VITE_SUPPORT_EMAIL || 'support@class10lms.in',
   isProduction: IS_STRICT_PROD,
+  isStaging: appEnv === 'staging',
   isDevelopment: Boolean(import.meta.env.DEV) || import.meta.env.MODE === 'development',
 };
 

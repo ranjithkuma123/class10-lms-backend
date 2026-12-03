@@ -98,6 +98,7 @@ export function createOfflineDownloadRoutes({ offlineDownloadService, requireAut
           device: req.device,
           lessonId: req.params.lessonId,
           rawDeviceId: req.get('x-device-id') || null,
+          publicKeyFingerprint: req.get('x-device-key-fingerprint') || null,
         });
         res.set('Cache-Control', 'no-store');
         res.json({ success: true, data });
@@ -121,6 +122,7 @@ export function createOfflineDownloadRoutes({ offlineDownloadService, requireAut
           device: req.device,
           lessonId: req.params.lessonId,
           rawDeviceId: req.body.deviceId || req.get('x-device-id') || null,
+          publicKeyFingerprint: req.get('x-device-key-fingerprint') || null,
           qualityLabel: req.body.qualityLabel || null,
           forceRedownload: Boolean(req.body.forceRedownload),
           apiBaseUrl,
@@ -173,6 +175,7 @@ export function createOfflineDownloadRoutes({ offlineDownloadService, requireAut
         session: req.session,
         device: req.device,
         rawDeviceId: req.get('x-device-id') || null,
+        publicKeyFingerprint: req.get('x-device-key-fingerprint') || null,
       });
       res.set('Cache-Control', 'no-store');
       res.json({ success: true, data });

@@ -126,7 +126,8 @@ describe('Phase E — Single Active Session & Stolen-Token Device Header Binding
     const dev1StillAlive = await request(app)
       .get('/api/v1/auth/me')
       .set('Authorization', `Bearer ${token1}`)
-      .set('X-Device-Id', device1.deviceId);
+      .set('X-Device-Id', device1.deviceId)
+      .set('X-Device-Key-Fingerprint', device1.publicKeyFingerprint);
     expect(dev1StillAlive.status).toBe(200);
 
     // Legitimate student logs in again on Device 1 -> prior session is immediately revoked!
@@ -153,6 +154,7 @@ describe('Phase E — Single Active Session & Stolen-Token Device Header Binding
       .post('/api/v1/auth/session/heartbeat')
       .set('Authorization', `Bearer ${token1New}`)
       .set('X-Device-Id', device1.deviceId)
+      .set('X-Device-Key-Fingerprint', device1.publicKeyFingerprint)
       .set('X-Forwarded-For', '49.205.10.22')
       .send({ networkType: 'wifi' });
     expect(hb1.status).toBe(200);
@@ -162,6 +164,7 @@ describe('Phase E — Single Active Session & Stolen-Token Device Header Binding
       .post('/api/v1/auth/session/heartbeat')
       .set('Authorization', `Bearer ${token1New}`)
       .set('X-Device-Id', device1.deviceId)
+      .set('X-Device-Key-Fingerprint', device1.publicKeyFingerprint)
       .set('X-Forwarded-For', '106.210.44.99')
       .send({ networkType: 'cellular' });
     expect(hb2.status).toBe(200);

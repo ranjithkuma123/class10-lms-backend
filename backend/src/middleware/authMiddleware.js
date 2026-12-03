@@ -93,6 +93,26 @@ export function createAuthMiddleware({ store, config }) {
         }
 
         if (
+          config.ENFORCE_STRICT_DEVICE_HEADER &&
+          device.keystore_backed &&
+          device.public_key_fingerprint &&
+          !headerKeyFingerprint
+        ) {
+          await store.logSecurityEvent({
+            user_id: payload.sub,
+            device_id: device.id,
+            event_type: 'DEVICE_KEY_HEADER_MISSING',
+            severity: 'critical',
+            ip_address: req.ip,
+            details_json: { sessionId: session.id, path: req.originalUrl },
+          });
+          throw new UnauthorizedError(
+            'Missing registered X-Device-Key-Fingerprint header for Keystore-bound device.',
+            'DEVICE_KEY_REQUIRED'
+          );
+        }
+
+        if (
           headerKeyFingerprint &&
           device.public_key_fingerprint &&
           headerKeyFingerprint !== device.public_key_fingerprint

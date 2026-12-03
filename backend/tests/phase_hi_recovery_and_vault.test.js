@@ -83,12 +83,14 @@ describe('Phase H & I — Admin Device Replacement, Hotspot Network Telemetry & 
       .post('/api/v1/auth/otp/send')
       .set('Authorization', `Bearer ${studentToken1}`)
       .set('X-Device-Id', device1.deviceId)
+      .set('X-Device-Key-Fingerprint', device1.publicKeyFingerprint)
       .send({ phone: '9876543266', purpose: 'signup' });
 
     await request(app)
       .post('/api/v1/auth/otp/verify')
       .set('Authorization', `Bearer ${studentToken1}`)
       .set('X-Device-Id', device1.deviceId)
+      .set('X-Device-Key-Fingerprint', device1.publicKeyFingerprint)
       .send({ phone: '+919876543266', otp: sendOtp.body.data.devSandboxOtp, purpose: 'signup' });
 
     const paymentTx = await store.createPaymentTransaction({
@@ -141,7 +143,8 @@ describe('Phase H & I — Admin Device Replacement, Hotspot Network Telemetry & 
     const lease1Res = await request(app)
       .post('/api/v1/downloads/lease/refresh')
       .set('Authorization', `Bearer ${studentToken1}`)
-      .set('X-Device-Id', device1.deviceId);
+      .set('X-Device-Id', device1.deviceId)
+      .set('X-Device-Key-Fingerprint', device1.publicKeyFingerprint);
     expect(lease1Res.status).toBe(200);
     const decodedLease = services.offlineDownloadService.verifyOfflineLease(
       lease1Res.body.data.offlineLease.token
@@ -153,6 +156,7 @@ describe('Phase H & I — Admin Device Replacement, Hotspot Network Telemetry & 
       .post('/api/v1/devices/replacement-requests')
       .set('Authorization', `Bearer ${studentToken1}`)
       .set('X-Device-Id', device1.deviceId)
+      .set('X-Device-Key-Fingerprint', device1.publicKeyFingerprint)
       .send({
         reason: 'Old Redmi phone fell in water and screen stopped working.',
         newDeviceId: device2.deviceId,
@@ -166,6 +170,7 @@ describe('Phase H & I — Admin Device Replacement, Hotspot Network Telemetry & 
       .post('/api/v1/devices/replacement-requests')
       .set('Authorization', `Bearer ${studentToken1}`)
       .set('X-Device-Id', device1.deviceId)
+      .set('X-Device-Key-Fingerprint', device1.publicKeyFingerprint)
       .send({
         reason: 'Duplicate replacement spam attempt',
         newDeviceId: device2.deviceId,
@@ -244,7 +249,8 @@ describe('Phase H & I — Admin Device Replacement, Hotspot Network Telemetry & 
     const lease2Res = await request(app)
       .post('/api/v1/downloads/lease/refresh')
       .set('Authorization', `Bearer ${token2}`)
-      .set('X-Device-Id', device2.deviceId);
+      .set('X-Device-Id', device2.deviceId)
+      .set('X-Device-Key-Fingerprint', device2.publicKeyFingerprint);
     expect(lease2Res.status).toBe(200);
     const decodedLease2 = services.offlineDownloadService.verifyOfflineLease(
       lease2Res.body.data.offlineLease.token
@@ -259,6 +265,7 @@ describe('Phase H & I — Admin Device Replacement, Hotspot Network Telemetry & 
         .post('/api/v1/devices/network-log')
         .set('Authorization', `Bearer ${studentToken1}`)
         .set('X-Device-Id', device1.deviceId)
+        .set('X-Device-Key-Fingerprint', device1.publicKeyFingerprint)
         .set('X-Forwarded-For', ip)
         .send({ eventKind: 'ip_change', networkType: 'cellular' });
       expect(res.status).toBe(200);
@@ -271,6 +278,7 @@ describe('Phase H & I — Admin Device Replacement, Hotspot Network Telemetry & 
       .post('/api/v1/devices/network-log')
       .set('Authorization', `Bearer ${studentToken1}`)
       .set('X-Device-Id', device1.deviceId)
+      .set('X-Device-Key-Fingerprint', device1.publicKeyFingerprint)
       .set('X-Forwarded-For', '117.192.4.4')
       .send({ eventKind: 'ip_change', networkType: 'wifi' });
 
@@ -278,6 +286,7 @@ describe('Phase H & I — Admin Device Replacement, Hotspot Network Telemetry & 
       .post('/api/v1/devices/network-log')
       .set('Authorization', `Bearer ${studentToken1}`)
       .set('X-Device-Id', device1.deviceId)
+      .set('X-Device-Key-Fingerprint', device1.publicKeyFingerprint)
       .set('X-Forwarded-For', '157.48.5.5')
       .send({ eventKind: 'ip_change', networkType: 'cellular' });
 
@@ -292,7 +301,8 @@ describe('Phase H & I — Admin Device Replacement, Hotspot Network Telemetry & 
     const stillWorking = await request(app)
       .get('/api/v1/auth/me')
       .set('Authorization', `Bearer ${studentToken1}`)
-      .set('X-Device-Id', device1.deviceId);
+      .set('X-Device-Id', device1.deviceId)
+      .set('X-Device-Key-Fingerprint', device1.publicKeyFingerprint);
     expect(stillWorking.status).toBe(200);
   });
 });

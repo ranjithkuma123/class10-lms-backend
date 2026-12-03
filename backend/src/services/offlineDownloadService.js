@@ -185,7 +185,7 @@ export class OfflineDownloadService {
    * POST /api/v1/downloads/lease/refresh
    * Verifies active device + active subscription and renews the student's time-limited offline lease.
    */
-  async refreshOfflineLease({ user, session, device, rawDeviceId = null }) {
+  async refreshOfflineLease({ user, session, device, rawDeviceId = null, publicKeyFingerprint = null }) {
     if (this.config.ENFORCE_MOBILE_OTP_GATE && (user.phone_verified !== true || !user.phone_e164)) {
       throw new ForbiddenError(
         'Mobile OTP verification is required to renew offline viewing leases.',
@@ -199,6 +199,7 @@ export class OfflineDownloadService {
         userId: user.id,
         rawDeviceId,
         boundDeviceId: session?.device_id,
+        publicKeyFingerprint: publicKeyFingerprint || device?.public_key_fingerprint || null,
       });
     } else if (!verifiedDevice || !verifiedDevice.is_active) {
       throw new ForbiddenError('Device is not registered or active.', 'DEVICE_NOT_REGISTERED');
@@ -234,12 +235,20 @@ export class OfflineDownloadService {
     };
   }
 
-  async _assertLessonEligibility({ user, session, device, lessonId, rawDeviceId = null }) {
+  async _assertLessonEligibility({
+    user,
+    session,
+    device,
+    lessonId,
+    rawDeviceId = null,
+    publicKeyFingerprint = null,
+  }) {
     if (rawDeviceId) {
       await this.deviceService.verifyDeviceActive({
         userId: user.id,
         rawDeviceId,
         boundDeviceId: session?.device_id,
+        publicKeyFingerprint: publicKeyFingerprint || device?.public_key_fingerprint || null,
       });
     } else if (!device || !device.is_active) {
       throw new ForbiddenError('Device is not registered or active.', 'DEVICE_NOT_REGISTERED');
@@ -411,8 +420,15 @@ export class OfflineDownloadService {
    * GET /api/v1/lessons/:lessonId/download-info
    * Verifies student auth, device binding, and course/subscription eligibility before revealing asset metadata.
    */
-  async getDownloadInfo({ user, session, device, lessonId, rawDeviceId = null }) {
-    const lesson = await this._assertLessonEligibility({ user, session, device, lessonId, rawDeviceId });
+  async getDownloadInfo({ user, session, device, lessonId, rawDeviceId = null, publicKeyFingerprint = null }) {
+    const lesson = await this._assertLessonEligibility({
+      user,
+      session,
+      device,
+      lessonId,
+      rawDeviceId,
+      publicKeyFingerprint,
+    });
     const [assets, existingDownload, meta] = await Promise.all([
       this.store.listLessonVideoAssets(lesson.id, { onlyReady: true }),
       this.store.getActiveStudentDownload({
@@ -449,11 +465,19 @@ export class OfflineDownloadService {
     device,
     lessonId,
     rawDeviceId = null,
+    publicKeyFingerprint = null,
     qualityLabel = null,
     forceRedownload = false,
     apiBaseUrl = null,
   }) {
-    const lesson = await this._assertLessonEligibility({ user, session, device, lessonId, rawDeviceId });
+    const lesson = await this._assertLessonEligibility({
+      user,
+      session,
+      device,
+      lessonId,
+      rawDeviceId,
+      publicKeyFingerprint,
+    });
     const assets = await this.store.listLessonVideoAssets(lesson.id, { onlyReady: true });
     const asset =
       (qualityLabel ? assets.find((a) => a.quality_label === qualityLabel) : null) || assets[0] || null;

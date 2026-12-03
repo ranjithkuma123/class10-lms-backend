@@ -226,6 +226,16 @@ export class StudentLoginService {
   }
 
   async completeLogin({ user, challenge, device, ipAddress = null, userAgent = null }) {
+    if (
+      !device?.deviceId ||
+      this.loginChallengeService.hashDeviceId(device.deviceId) !== challenge.device_id_hash
+    ) {
+      throw new ForbiddenError(
+        'Device identifier does not match the active login challenge.',
+        'CHALLENGE_DEVICE_MISMATCH'
+      );
+    }
+
     // Enforce every mandatory verification gate server-side
     const simOk = ['verified', 'otp_fallback_verified', 'skipped'].includes(challenge.sim_status);
     if (!simOk) {

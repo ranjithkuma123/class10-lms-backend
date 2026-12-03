@@ -18,7 +18,7 @@ services:
     runtime: docker
     dockerfilePath: backend/Dockerfile
     dockerContext: backend
-    branch: main
+    branch: staging
     region: singapore
     plan: starter
     autoDeployTrigger: off
@@ -62,6 +62,16 @@ services:
         value: "true"
       - key: ENFORCE_STRICT_DEVICE_HEADER
         value: "true"
+      - key: ENFORCE_LOGIN_IDENTITY_CHALLENGE
+        value: "true"
+      - key: SIM_VERIFICATION_PROVIDER
+        value: none
+      - key: FACE_LOGIN_ENFORCEMENT
+        value: required_if_enrolled
+      - key: LOGIN_CHALLENGE_TTL_SECONDS
+        value: "600"
+      - key: SIM_CHALLENGE_TTL_SECONDS
+        value: "120"
       - key: JWT_ACCESS_TTL
         value: 15m
       - key: JWT_REFRESH_TTL_DAYS
@@ -72,14 +82,10 @@ services:
         value: "1"
       - key: CONCURRENT_SESSION_WINDOW_MINUTES
         value: "10"
+      - key: STAGING_PAYMENT_PROVIDER
+        value: mock
       - key: RAZORPAY_MODE
         value: test
-      - key: RAZORPAY_KEY_ID
-        sync: false
-      - key: RAZORPAY_KEY_SECRET
-        sync: false
-      - key: RAZORPAY_WEBHOOK_SECRET
-        sync: false
       - key: VIDEO_STORAGE_PROVIDER
         value: none
       - key: OFFLINE_VIDEO_STORAGE_PROVIDER
@@ -138,7 +144,7 @@ services:
     runtime: docker
     dockerfilePath: frenzine downly/frenzine downly/Dockerfile
     dockerContext: frenzine downly/frenzine downly
-    branch: main
+    branch: staging
     region: singapore
     plan: starter
     autoDeployTrigger: off
@@ -183,7 +189,7 @@ services:
     name: class10-lms-admin-staging
     runtime: static
     rootDir: admin-portal
-    branch: main
+    branch: staging
     autoDeployTrigger: off
     buildCommand: npm ci && npm run build
     staticPublishPath: dist

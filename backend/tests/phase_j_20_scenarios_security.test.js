@@ -108,6 +108,7 @@ describe('Phase J — Comprehensive 20-Scenario Anti-Account-Sharing Security & 
       .post('/api/v1/subscriptions/select-plan')
       .set('Authorization', `Bearer ${token1}`)
       .set('X-Device-Id', dev1.deviceId)
+      .set('X-Device-Key-Fingerprint', k1.publicKeyFingerprint)
       .send({ planCode: 'CLASS10_ANNUAL_799' });
     expect(gatedPlan.status).toBe(403);
     expect(gatedPlan.body.error.code).toBe('MOBILE_VERIFICATION_REQUIRED');
@@ -117,6 +118,7 @@ describe('Phase J — Comprehensive 20-Scenario Anti-Account-Sharing Security & 
       .post('/api/v1/auth/otp/send')
       .set('Authorization', `Bearer ${token1}`)
       .set('X-Device-Id', dev1.deviceId)
+      .set('X-Device-Key-Fingerprint', k1.publicKeyFingerprint)
       .send({ phone: '9876501111', purpose: 'signup' });
     expect(otp1.status).toBe(200);
 
@@ -124,6 +126,7 @@ describe('Phase J — Comprehensive 20-Scenario Anti-Account-Sharing Security & 
       .post('/api/v1/auth/otp/send')
       .set('Authorization', `Bearer ${token1}`)
       .set('X-Device-Id', dev1.deviceId)
+      .set('X-Device-Key-Fingerprint', k1.publicKeyFingerprint)
       .send({ phone: '9876501111', purpose: 'signup' });
     expect(fastResend.status).toBe(429);
 
@@ -133,12 +136,14 @@ describe('Phase J — Comprehensive 20-Scenario Anti-Account-Sharing Security & 
         .post('/api/v1/auth/otp/verify')
         .set('Authorization', `Bearer ${token1}`)
         .set('X-Device-Id', dev1.deviceId)
+        .set('X-Device-Key-Fingerprint', k1.publicKeyFingerprint)
         .send({ phone: '+919876501111', otp: wrongCode, purpose: 'signup' });
     }
     const lockedOtp = await request(app)
       .post('/api/v1/auth/otp/verify')
       .set('Authorization', `Bearer ${token1}`)
       .set('X-Device-Id', dev1.deviceId)
+      .set('X-Device-Key-Fingerprint', k1.publicKeyFingerprint)
       .send({ phone: '+919876501111', otp: otp1.body.data.devSandboxOtp, purpose: 'signup' });
     expect(lockedOtp.status).toBe(429);
 
@@ -146,6 +151,7 @@ describe('Phase J — Comprehensive 20-Scenario Anti-Account-Sharing Security & 
       .patch('/api/v1/auth/me')
       .set('Authorization', `Bearer ${token1}`)
       .set('X-Device-Id', dev1.deviceId)
+      .set('X-Device-Key-Fingerprint', k1.publicKeyFingerprint)
       .send({ phone: '+919876509999' });
     expect(patchPhone.status).toBe(403);
     expect(patchPhone.body.error.code).toBe('PHONE_CHANGE_REQUIRES_OTP');
@@ -156,11 +162,13 @@ describe('Phase J — Comprehensive 20-Scenario Anti-Account-Sharing Security & 
       .post('/api/v1/auth/otp/send')
       .set('Authorization', `Bearer ${token1}`)
       .set('X-Device-Id', dev1.deviceId)
+      .set('X-Device-Key-Fingerprint', k1.publicKeyFingerprint)
       .send({ phone: '9876501111', purpose: 'signup' });
     const verifyOk = await request(app)
       .post('/api/v1/auth/otp/verify')
       .set('Authorization', `Bearer ${token1}`)
       .set('X-Device-Id', dev1.deviceId)
+      .set('X-Device-Key-Fingerprint', k1.publicKeyFingerprint)
       .send({ phone: '+919876501111', otp: otp2.body.data.devSandboxOtp, purpose: 'signup' });
     expect(verifyOk.status).toBe(200);
 
@@ -177,6 +185,7 @@ describe('Phase J — Comprehensive 20-Scenario Anti-Account-Sharing Security & 
       .post('/api/v1/auth/otp/send')
       .set('Authorization', `Bearer ${reg2.body.data.tokens.accessToken}`)
       .set('X-Device-Id', dev2.deviceId)
+      .set('X-Device-Key-Fingerprint', k2.publicKeyFingerprint)
       .send({ phone: '9876501111', purpose: 'signup' });
     expect(dupPhoneOtp.status).toBe(409);
 
@@ -185,6 +194,7 @@ describe('Phase J — Comprehensive 20-Scenario Anti-Account-Sharing Security & 
       .post('/api/v1/devices/challenge')
       .set('Authorization', `Bearer ${token1}`)
       .set('X-Device-Id', dev1.deviceId)
+      .set('X-Device-Key-Fingerprint', k1.publicKeyFingerprint)
       .send({ purpose: 'first_bind', publicKeyFingerprint: k1.publicKeyFingerprint });
     const bindPayload = buildDeviceBindPayload({
       challengeNonce: ch.body.data.challengeNonce,
@@ -196,6 +206,7 @@ describe('Phase J — Comprehensive 20-Scenario Anti-Account-Sharing Security & 
       .post('/api/v1/devices/bind')
       .set('Authorization', `Bearer ${token1}`)
       .set('X-Device-Id', dev1.deviceId)
+      .set('X-Device-Key-Fingerprint', k1.publicKeyFingerprint)
       .send({
         challengeNonce: ch.body.data.challengeNonce,
         deviceId: dev1.deviceId,
@@ -212,6 +223,7 @@ describe('Phase J — Comprehensive 20-Scenario Anti-Account-Sharing Security & 
       .post('/api/v1/devices/bind')
       .set('Authorization', `Bearer ${token1}`)
       .set('X-Device-Id', dev1.deviceId)
+      .set('X-Device-Key-Fingerprint', k1.publicKeyFingerprint)
       .send({
         challengeNonce: ch.body.data.challengeNonce,
         deviceId: dev1.deviceId,
@@ -258,7 +270,8 @@ describe('Phase J — Comprehensive 20-Scenario Anti-Account-Sharing Security & 
     const selfRevoke = await request(app)
       .delete(`/api/v1/devices/${device1Id}`)
       .set('Authorization', `Bearer ${token1}`)
-      .set('X-Device-Id', dev1.deviceId);
+      .set('X-Device-Id', dev1.deviceId)
+      .set('X-Device-Key-Fingerprint', k1.publicKeyFingerprint);
     expect(selfRevoke.status).toBe(403);
 
     // [S14 & S15] Face prototype privacy, raw image block & spoof rejection
@@ -266,6 +279,7 @@ describe('Phase J — Comprehensive 20-Scenario Anti-Account-Sharing Security & 
       .post('/api/v1/auth/face/enroll')
       .set('Authorization', `Bearer ${token1}`)
       .set('X-Device-Id', dev1.deviceId)
+      .set('X-Device-Key-Fingerprint', k1.publicKeyFingerprint)
       .send({ challengeNonce: 'x'.repeat(32), consentGranted: true, rawImage: 'abc' });
     expect(rawFace.status).toBe(400);
     expect(rawFace.body.error.code).toBe('RAW_BIOMETRIC_IMAGE_FORBIDDEN');
@@ -274,11 +288,13 @@ describe('Phase J — Comprehensive 20-Scenario Anti-Account-Sharing Security & 
       .post('/api/v1/auth/face/challenge')
       .set('Authorization', `Bearer ${token1}`)
       .set('X-Device-Id', dev1.deviceId)
+      .set('X-Device-Key-Fingerprint', k1.publicKeyFingerprint)
       .send({ attemptType: 'enrollment' });
     await request(app)
       .post('/api/v1/auth/face/enroll')
       .set('Authorization', `Bearer ${token1}`)
       .set('X-Device-Id', dev1.deviceId)
+      .set('X-Device-Key-Fingerprint', k1.publicKeyFingerprint)
       .send({
         challengeNonce: fCh.body.data.challengeNonce,
         consentGranted: true,
@@ -293,6 +309,7 @@ describe('Phase J — Comprehensive 20-Scenario Anti-Account-Sharing Security & 
       .post('/api/v1/auth/face/verify')
       .set('Authorization', `Bearer ${token1}`)
       .set('X-Device-Id', dev1.deviceId)
+      .set('X-Device-Key-Fingerprint', k1.publicKeyFingerprint)
       .send({ outcome: 'spoof_suspected', similarityScore: 0.9, livenessScore: 0.25 });
     expect(fSpoof.status).toBe(403);
     expect(fSpoof.body.error.code).toBe('SPOOF_DETECTED');
@@ -302,6 +319,7 @@ describe('Phase J — Comprehensive 20-Scenario Anti-Account-Sharing Security & 
       .post('/api/v1/devices/network-log')
       .set('Authorization', `Bearer ${token1}`)
       .set('X-Device-Id', dev1.deviceId)
+      .set('X-Device-Key-Fingerprint', k1.publicKeyFingerprint)
       .set('X-Forwarded-For', '106.210.8.8')
       .send({ eventKind: 'ip_change', networkType: 'cellular' });
     expect(netOk.status).toBe(200);
@@ -328,7 +346,8 @@ describe('Phase J — Comprehensive 20-Scenario Anti-Account-Sharing Security & 
     const leaseRes = await request(app)
       .post('/api/v1/downloads/lease/refresh')
       .set('Authorization', `Bearer ${token1}`)
-      .set('X-Device-Id', dev1.deviceId);
+      .set('X-Device-Id', dev1.deviceId)
+      .set('X-Device-Key-Fingerprint', k1.publicKeyFingerprint);
     expect(leaseRes.status).toBe(200);
     expect(
       services.offlineDownloadService.verifyOfflineLease(leaseRes.body.data.offlineLease.token).dkf
@@ -339,6 +358,7 @@ describe('Phase J — Comprehensive 20-Scenario Anti-Account-Sharing Security & 
       .post('/api/v1/devices/replacement-requests')
       .set('Authorization', `Bearer ${token1}`)
       .set('X-Device-Id', dev1.deviceId)
+      .set('X-Device-Key-Fingerprint', k1.publicKeyFingerprint)
       .send({ reason: 'Upgraded Android device', newDeviceId: dev2.deviceId, newDeviceName: dev2.deviceName });
     expect(repReq.status).toBe(201);
 

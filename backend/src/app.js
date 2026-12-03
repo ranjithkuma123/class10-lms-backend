@@ -6,6 +6,10 @@ import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import { DeviceService } from './services/deviceService.js';
 import { AuthService } from './services/authService.js';
 import { SubscriptionService, PaymentService } from './services/paymentService.js';
+import {
+  StagingMockPaymentProvider,
+  isStagingMockPaymentEnabled,
+} from './services/stagingMockPaymentProvider.js';
 import { IntegrityService } from './services/integrityService.js';
 import { PlaybackService } from './services/playbackService.js';
 import { CurriculumService } from './services/curriculumService.js';
@@ -67,6 +71,7 @@ export function createApp({
   store,
   authProvider,
   paymentGateway = null,
+  stagingMockProvider = undefined,
   integrityProvider = null,
   videoProvider = undefined,
   simProvider = null,
@@ -161,7 +166,18 @@ export function createApp({
     mobileVerificationService,
     config,
   });
-  const paymentService = new PaymentService({ store, paymentGateway, config });
+  const resolvedStagingMockProvider =
+    stagingMockProvider !== undefined
+      ? stagingMockProvider
+      : isStagingMockPaymentEnabled(config)
+        ? new StagingMockPaymentProvider({ config })
+        : null;
+  const paymentService = new PaymentService({
+    store,
+    paymentGateway,
+    stagingMockProvider: resolvedStagingMockProvider,
+    config,
+  });
   const integrityService = integrityProvider
     ? new IntegrityService({ store, integrityProvider, config })
     : null;

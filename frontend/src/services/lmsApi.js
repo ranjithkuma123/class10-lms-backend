@@ -423,6 +423,21 @@ export const lmsApi = {
     });
   },
 
+  async completeStagingMockPayment({ orderId, outcome, method = 'upi', amountPaise } = {}) {
+    if (!APP_CONFIG.isStaging && !APP_CONFIG.isDevelopment) {
+      throw new Error('Staging mock payment simulator is strictly restricted to staging builds.');
+    }
+    return apiRequest('/payments/staging-mock/complete', {
+      method: 'POST',
+      body: {
+        orderId,
+        outcome,
+        method,
+        ...(amountPaise !== undefined ? { amountPaise } : {}),
+      },
+    });
+  },
+
   async getDashboard() {
     return apiRequest('/curriculum/dashboard');
   },

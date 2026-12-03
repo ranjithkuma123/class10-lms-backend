@@ -127,5 +127,19 @@ class FaceAntiSpoofEngineTest {
         )
         assertFalse(FaceAntiSpoofEngine.isFrameReplayDetected(1))
         assertTrue(FaceAntiSpoofEngine.isFrameReplayDetected(3))
+
+        // CameraX 640x480 YUV Y-plane with stride padding must never throw IndexOutOfBoundsException
+        val paddedStride = 704
+        val frameHeight = 480
+        val paddedY = ByteArray(paddedStride * frameHeight) { i -> ((i * 13) % 120 + 70).toByte() }
+        val hdMetrics = FaceAntiSpoofEngine.analyzeYPlaneMetrics(
+            yBytes = paddedY,
+            width = 640,
+            height = frameHeight,
+            rowStride = paddedStride,
+            temporalPoseDelta = 11.0f
+        )
+        assertTrue(hdMetrics.meanLuma > 60f)
+        assertEquals("passed", FaceAntiSpoofEngine.evaluatePassiveSpoofSignals(hdMetrics).outcome)
     }
 }

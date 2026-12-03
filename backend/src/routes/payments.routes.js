@@ -21,6 +21,13 @@ const failurePaymentSchema = z.object({
   method: z.string().max(40).optional().nullable(),
 });
 
+const stagingMockCompleteSchema = z.object({
+  orderId: z.string().trim().min(6).max(100),
+  outcome: z.enum(['captured', 'failed']),
+  method: z.enum(['upi', 'card']).optional().default('upi'),
+  amountPaise: z.number().int().positive().optional(),
+});
+
 export function createPaymentRoutes({
   paymentService,
   mobileVerificationService = null,
@@ -101,6 +108,31 @@ export function createPaymentRoutes({
         const result = await paymentService.recordFailure({
           userId: req.user.id,
           ...req.body,
+        });
+        res.json({ success: true, data: result });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  // Strictly staging-only simulated payment completion (server-validated; never enabled in production)
+  router.post(
+    '/staging-mock/complete',
+    requireAuth,
+    paymentLimiter,
+    validate({ body: stagingMockCompleteSchema }),
+    async (req, res, next) => {
+      try {
+        if (mobileVerificationService) {
+          mobileVerificationService.assertMobileVerifiedIfRequired(req.user);
+        }
+        const result = await paymentService.completeStagingMockPayment({
+          user: req.user,
+          orderId: req.body.orderId,
+          outcome: req.body.outcome,
+          method: req.body.method,
+          amountPaise: req.body.amountPaise,
         });
         res.json({ success: true, data: result });
       } catch (err) {

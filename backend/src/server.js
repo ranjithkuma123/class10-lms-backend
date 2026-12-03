@@ -4,6 +4,10 @@ import { createSupabaseClients } from './config/supabase.js';
 import { SupabaseDataStore } from './repositories/supabaseStore.js';
 import { SupabaseAuthProvider } from './services/supabaseAuthProvider.js';
 import { RazorpayGateway } from './services/paymentService.js';
+import {
+  StagingMockPaymentProvider,
+  isStagingMockPaymentEnabled,
+} from './services/stagingMockPaymentProvider.js';
 import { GooglePlayIntegrityProvider } from './services/integrityService.js';
 import { createApp } from './app.js';
 
@@ -20,7 +24,11 @@ const config = loadEnv();
 const { supabaseAdmin, supabaseAuth } = createSupabaseClients(config);
 const store = new SupabaseDataStore(supabaseAdmin);
 const authProvider = new SupabaseAuthProvider(supabaseAdmin, supabaseAuth);
-const paymentGateway = new RazorpayGateway(config);
+const useStagingMockPayment = isStagingMockPaymentEnabled(config);
+const paymentGateway = useStagingMockPayment ? null : new RazorpayGateway(config);
+const stagingMockProvider = useStagingMockPayment
+  ? new StagingMockPaymentProvider({ config })
+  : null;
 const integrityProvider = new GooglePlayIntegrityProvider(config);
 
 const { app } = createApp({
@@ -28,6 +36,7 @@ const { app } = createApp({
   store,
   authProvider,
   paymentGateway,
+  stagingMockProvider,
   integrityProvider,
 });
 
