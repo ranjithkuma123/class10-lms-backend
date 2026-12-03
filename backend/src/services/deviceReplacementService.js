@@ -283,7 +283,7 @@ export class DeviceReplacementService {
         decision === 'approved'
           ? 'ADMIN_DEVICE_REPLACEMENT_APPROVED'
           : 'ADMIN_DEVICE_REPLACEMENT_REJECTED',
-      severity: decision === 'approved' ? 'high' : 'info',
+      severity: decision === 'approved' ? 'critical' : 'info',
       ip_address: ipAddress,
       details_json: {
         requestId: reqRow.id,

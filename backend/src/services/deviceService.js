@@ -108,7 +108,7 @@ export class DeviceService {
       await this.store.logSecurityEvent({
         user_id: userId,
         event_type: 'DEVICE_KEY_CHALLENGE_MISMATCH',
-        severity: 'high',
+        severity: 'critical',
         ip_address: ipAddress,
         details_json: { expected: challenge.public_key_fingerprint, got: computedFingerprint },
       });
@@ -138,7 +138,7 @@ export class DeviceService {
       await this.store.logSecurityEvent({
         user_id: userId,
         event_type: 'DEVICE_SIGNATURE_INVALID',
-        severity: 'high',
+        severity: 'critical',
         ip_address: ipAddress,
         details_json: {
           deviceName,
@@ -261,7 +261,7 @@ export class DeviceService {
         user_id: userId,
         device_id: existing.id,
         event_type: 'REVOKED_DEVICE_REBIND_BLOCKED',
-        severity: 'high',
+        severity: 'critical',
         ip_address: ipAddress,
         details_json: {
           deviceName: deviceName || existing.device_name,
@@ -392,7 +392,7 @@ export class DeviceService {
       user_id: userId,
       device_id: device.id,
       event_type: 'ADMIN_DEVICE_REVOKED',
-      severity: 'high',
+      severity: 'critical',
       ip_address: ipAddress,
       details_json: { deviceName: device.device_name, adminId, reason },
     });

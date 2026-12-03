@@ -63,7 +63,7 @@ export class IdentityAuditService {
         user_id: userId,
         device_id: null,
         event_type: eventType,
-        severity: outcome === 'blocked' ? 'high' : 'warning',
+        severity: outcome === 'blocked' ? 'critical' : 'warning',
         ip_address: ipAddress,
         details_json: {
           stage,

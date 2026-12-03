@@ -149,8 +149,8 @@ export class MobileVerificationService {
 
     const windowStartIso = new Date(Date.now() - 15 * 60 * 1000).toISOString();
     const recent = await this.store.listRecentOtpsForUser(userId, windowStartIso);
-    const latest = recent[0];
-    if (latest && Date.now() - new Date(latest.created_at).getTime() < 30_000) {
+    const latestSamePurpose = recent.find((r) => r.purpose === purpose) || null;
+    if (latestSamePurpose && Date.now() - new Date(latestSamePurpose.created_at).getTime() < 30_000) {
       throw new AppError(
         'Please wait 30 seconds before requesting another OTP.',
         429,

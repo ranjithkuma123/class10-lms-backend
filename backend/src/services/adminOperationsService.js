@@ -574,7 +574,7 @@ export class AdminOperationsService {
       user_id: studentId,
       device_id: device.id,
       event_type: 'ADMIN_DEVICE_REVOKED',
-      severity: 'high',
+      severity: 'critical',
       ip_address: ipAddress,
       details_json: {
         adminId: admin.id,

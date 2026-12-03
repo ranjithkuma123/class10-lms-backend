@@ -174,7 +174,7 @@ export class FaceVerificationService {
         user_id: userId,
         device_id: deviceId,
         event_type: 'FACE_ENROLL_SPOOF_BLOCKED',
-        severity: 'high',
+        severity: 'critical',
         ip_address: ipAddress,
         details_json: { livenessScore, failureReason },
       });
@@ -320,7 +320,7 @@ export class FaceVerificationService {
         user_id: userId,
         device_id: deviceId,
         event_type: 'FACE_SPOOF_ATTACK_DETECTED',
-        severity: 'high',
+        severity: 'critical',
         ip_address: ipAddress,
         details_json: { livenessScore, similarityScore, failureReason },
       });

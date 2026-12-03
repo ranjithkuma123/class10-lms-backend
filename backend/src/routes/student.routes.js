@@ -339,7 +339,7 @@ export function createStudentRoutes({
             user_id: userId,
             device_id: req.device?.id || req.session?.device_id || null,
             event_type: eventType,
-            severity: isThreatStart ? 'high' : 'info',
+            severity: isThreatStart ? 'critical' : 'info',
             ip_address: req.ip || null,
             details_json: {
               lessonId: lessonId || null,

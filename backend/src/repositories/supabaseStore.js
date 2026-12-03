@@ -227,7 +227,15 @@ export class SupabaseDataStore {
 
   // ---- Security Events ----
   async logSecurityEvent(event) {
-    const { error } = await this.db.from('security_events').insert(event);
+    const allowedSeverities = new Set(['info', 'warning', 'critical']);
+    const rawSeverity = String(event?.severity || 'info').toLowerCase();
+    const normalizedSeverity = allowedSeverities.has(rawSeverity)
+      ? rawSeverity
+      : rawSeverity === 'high'
+        ? 'critical'
+        : 'warning';
+    const payload = { ...event, severity: normalizedSeverity };
+    const { error } = await this.db.from('security_events').insert(payload);
     throwIfError(error, 'logSecurityEvent');
   }
 
