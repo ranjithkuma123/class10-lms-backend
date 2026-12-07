@@ -32,6 +32,7 @@ export function createPlaybackRoutes({ playbackService, requireAuth, playbackLim
           device: req.device,
           lessonId: req.body.lessonId,
           rawDeviceId: req.body.deviceId || req.get('x-device-id') || null,
+          publicKeyFingerprint: req.get('x-device-key-fingerprint') || null,
           integrityToken: req.body.integrityToken || req.get('x-play-integrity-token') || null,
           ipAddress: req.ip,
           apiBaseUrl,

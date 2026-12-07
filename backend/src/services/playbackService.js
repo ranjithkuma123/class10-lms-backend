@@ -165,6 +165,7 @@ export class PlaybackService {
     device,
     lessonId,
     rawDeviceId = null,
+    publicKeyFingerprint = null,
     integrityToken = null,
     ipAddress = null,
     apiBaseUrl = null,
@@ -175,6 +176,7 @@ export class PlaybackService {
         userId: user.id,
         rawDeviceId,
         boundDeviceId: session.device_id,
+        publicKeyFingerprint,
       });
     } else if (!device || !device.is_active) {
       await this._audit(user.id, device?.id, lessonId, false, 'DEVICE_NOT_REGISTERED', ipAddress);
