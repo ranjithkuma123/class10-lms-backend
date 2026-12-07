@@ -1,0 +1,317 @@
+/*
+ * KnowledgeOverlayButton Styles
+ * Anchored to the positioned .rta-video-stage parent container.
+ * Uses bounded hit area so neighboring player controls remain unobstructed.
+ */
+
+.rta-knowledge-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  border-radius: 6px;
+  background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 58%, #0284c7 100%);
+  color: #f8fafc;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  user-select: none;
+  touch-action: manipulation;
+  box-shadow:
+    0 2px 10px rgba(2, 6, 23, 0.72),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24);
+  transition:
+    transform 0.16s ease,
+    box-shadow 0.16s ease,
+    background 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.rta-knowledge-btn:hover {
+  border-color: #7dd3fc;
+  background: linear-gradient(135deg, #1e293b 0%, #2563eb 55%, #0ea5e9 100%);
+  box-shadow:
+    0 4px 16px rgba(14, 165, 233, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.rta-knowledge-btn:active {
+  transform: scale(0.96);
+}
+
+.rta-knowledge-btn:focus-visible {
+  outline: 2px solid #fbbf24;
+  outline-offset: 2px;
+}
+
+.rta-knowledge-btn.is-open {
+  border-color: #fbbf24;
+  background: linear-gradient(135deg, #312e81 0%, #4f46e5 55%, #d97706 100%);
+  box-shadow:
+    0 0 0 2px rgba(251, 191, 36, 0.28),
+    0 4px 14px rgba(245, 158, 11, 0.4);
+}
+
+.rta-knowledge-btn__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #fde68a;
+  flex-shrink: 0;
+}
+
+.rta-knowledge-btn__label {
+  white-space: nowrap;
+  line-height: 1;
+}
+
+/*
+ * Overlay Mode:
+ * Sized and positioned as a capsule pill anchored cleanly around the stage edges.
+ */
+.rta-knowledge-btn--overlay {
+  position: absolute;
+  bottom: var(--rta-ov-bottom, 8px);
+  right: var(--rta-ov-right, 16px);
+  width: var(--rta-ov-width, 236px);
+  height: var(--rta-ov-height, 54px);
+  padding: 0 18px;
+  gap: 9px;
+  border-radius: 9999px;
+  font-size: 16px;
+  z-index: 50;
+  pointer-events: auto;
+}
+
+.rta-knowledge-btn--overlay .rta-knowledge-btn__icon svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* Tablet breakpoint */
+@media (max-width: 1024px) {
+  .rta-knowledge-btn--overlay {
+    bottom: var(--rta-ov-bottom, 8px);
+    right: var(--rta-ov-right, 15px);
+    width: var(--rta-ov-width, 224px);
+    height: var(--rta-ov-height, 50px);
+    font-size: 15px;
+    padding: 0 16px;
+  }
+
+  .rta-knowledge-btn--overlay .rta-knowledge-btn__icon svg {
+    width: 18px;
+    height: 18px;
+  }
+}
+
+/* Mobile / narrow WebView breakpoint */
+@media (max-width: 600px) {
+  .rta-knowledge-btn--overlay {
+    bottom: var(--rta-ov-bottom, 5px);
+    right: var(--rta-ov-right, 10px);
+    width: var(--rta-ov-width, 108px);
+    height: var(--rta-ov-height, 28px);
+    font-size: 10.5px;
+    gap: 4px;
+    padding: 0 8px;
+    border-radius: 9999px;
+  }
+
+  .rta-knowledge-btn--overlay .rta-knowledge-btn__icon svg {
+    width: 12px;
+    height: 12px;
+  }
+}
+
+/* Ultra-compact mobile viewport (e.g. 320px-380px WebView portrait) */
+@media (max-width: 390px) {
+  .rta-knowledge-btn--overlay {
+    bottom: var(--rta-ov-bottom, 4px);
+    right: var(--rta-ov-right, 8px);
+    width: var(--rta-ov-width, 96px);
+    height: var(--rta-ov-height, 26px);
+    font-size: 10px;
+    gap: 4px;
+    padding: 0 7px;
+  }
+
+  .rta-knowledge-btn--overlay .rta-knowledge-btn__icon svg {
+    width: 11px;
+    height: 11px;
+  }
+}
+
+/* Top-right slot covering Volume + CC + Settings */
+.rta-knowledge-btn--slot-top-controls {
+  top: var(--rta-ov-top, 8px);
+  bottom: auto;
+  right: var(--rta-ov-right, 14px);
+  width: var(--rta-ov-width, 148px);
+  height: var(--rta-ov-height, 44px);
+  padding: 0 14px;
+  font-size: 13.5px;
+}
+
+.rta-knowledge-btn--slot-top-controls .rta-knowledge-btn__icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* Bottom-left slot covering Share + Watch Later pill */
+.rta-knowledge-btn--slot-share-cover {
+  top: auto;
+  bottom: var(--rta-ov-bottom, 8px);
+  left: var(--rta-ov-left, 12px);
+  right: auto;
+  width: var(--rta-ov-width, 132px);
+  height: var(--rta-ov-height, 44px);
+  padding: 0 13px;
+  font-size: 13.5px;
+}
+
+.rta-knowledge-btn--slot-share-cover .rta-knowledge-btn__icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* Stage Fullscreen slot directly above Knowledge pill */
+.rta-knowledge-btn--slot-fullscreen-btn {
+  top: auto;
+  bottom: var(--rta-ov-bottom, 68px);
+  right: var(--rta-ov-right, 16px);
+  width: var(--rta-ov-width, 124px);
+  height: var(--rta-ov-height, 36px);
+  padding: 0 12px;
+  font-size: 12.5px;
+}
+
+.rta-knowledge-btn--slot-fullscreen-btn .rta-knowledge-btn__icon svg {
+  width: 15px;
+  height: 15px;
+}
+
+.rta-knowledge-btn.is-calibrating {
+  cursor: grab;
+  outline: 2px dashed rgba(251, 191, 36, 0.7);
+  outline-offset: 2px;
+}
+
+.rta-knowledge-btn.is-cal-selected {
+  outline: 2px solid #fbbf24;
+  box-shadow: 0 0 0 4px rgba(251, 191, 36, 0.28);
+}
+
+@media (max-width: 1024px) {
+  .rta-knowledge-btn--slot-top-controls {
+    top: var(--rta-ov-top, 7px);
+    right: var(--rta-ov-right, 12px);
+    width: var(--rta-ov-width, 136px);
+    height: var(--rta-ov-height, 40px);
+    font-size: 12.5px;
+  }
+
+  .rta-knowledge-btn--slot-share-cover {
+    bottom: var(--rta-ov-bottom, 7px);
+    left: var(--rta-ov-left, 10px);
+    width: var(--rta-ov-width, 122px);
+    height: var(--rta-ov-height, 40px);
+    font-size: 12.5px;
+  }
+
+  .rta-knowledge-btn--slot-fullscreen-btn {
+    bottom: var(--rta-ov-bottom, 64px);
+    right: var(--rta-ov-right, 15px);
+    width: var(--rta-ov-width, 114px);
+    height: var(--rta-ov-height, 34px);
+    font-size: 12px;
+  }
+}
+
+@media (max-width: 600px) {
+  .rta-knowledge-btn--slot-top-controls {
+    top: var(--rta-ov-top, 5px);
+    right: var(--rta-ov-right, 8px);
+    width: var(--rta-ov-width, 94px);
+    height: var(--rta-ov-height, 24px);
+    font-size: 9.5px;
+    gap: 3px;
+    padding: 0 6px;
+  }
+
+  .rta-knowledge-btn--slot-share-cover {
+    bottom: var(--rta-ov-bottom, 5px);
+    left: var(--rta-ov-left, 8px);
+    width: var(--rta-ov-width, 86px);
+    height: var(--rta-ov-height, 24px);
+    font-size: 9.5px;
+    gap: 3px;
+    padding: 0 6px;
+  }
+
+  .rta-knowledge-btn--slot-fullscreen-btn {
+    bottom: var(--rta-ov-bottom, 38px);
+    right: var(--rta-ov-right, 10px);
+    width: var(--rta-ov-width, 82px);
+    height: var(--rta-ov-height, 24px);
+    font-size: 9.5px;
+    gap: 3px;
+    padding: 0 6px;
+  }
+
+  .rta-knowledge-btn--slot-top-controls .rta-knowledge-btn__icon svg,
+  .rta-knowledge-btn--slot-share-cover .rta-knowledge-btn__icon svg,
+  .rta-knowledge-btn--slot-fullscreen-btn .rta-knowledge-btn__icon svg {
+    width: 11px;
+    height: 11px;
+  }
+}
+
+@media (max-width: 390px) {
+  .rta-knowledge-btn--slot-top-controls {
+    top: var(--rta-ov-top, 4px);
+    right: var(--rta-ov-right, 7px);
+    width: var(--rta-ov-width, 86px);
+    height: var(--rta-ov-height, 22px);
+    font-size: 9px;
+    gap: 3px;
+    padding: 0 5px;
+  }
+
+  .rta-knowledge-btn--slot-share-cover {
+    bottom: var(--rta-ov-bottom, 4px);
+    left: var(--rta-ov-left, 7px);
+    width: var(--rta-ov-width, 78px);
+    height: var(--rta-ov-height, 22px);
+    font-size: 9px;
+    gap: 3px;
+    padding: 0 5px;
+  }
+
+  .rta-knowledge-btn--slot-fullscreen-btn {
+    bottom: var(--rta-ov-bottom, 34px);
+    right: var(--rta-ov-right, 8px);
+    width: var(--rta-ov-width, 74px);
+    height: var(--rta-ov-height, 22px);
+    font-size: 9px;
+    gap: 3px;
+    padding: 0 5px;
+  }
+
+  .rta-knowledge-btn--slot-top-controls .rta-knowledge-btn__icon svg,
+  .rta-knowledge-btn--slot-share-cover .rta-knowledge-btn__icon svg,
+  .rta-knowledge-btn--slot-fullscreen-btn .rta-knowledge-btn__icon svg {
+    width: 10px;
+    height: 10px;
+  }
+}
+
+/* Compliant LMS Footer Button (Zero overlap with YouTube iframe) */
+.rta-knowledge-btn--compliant {
+  position: static;
+  height: 38px;
+  padding: 0 14px;
+  font-size: 13px;
+  border-radius: 10px;
+}

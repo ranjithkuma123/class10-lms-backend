@@ -441,8 +441,6 @@ export class AdminCmsService {
       description: data.description || '',
       thumbnail_url: data.thumbnailUrl || null,
       lesson_type: data.lessonType || 'concept',
-      video_type: data.lessonType || 'concept',
-      video_type_label: data.lessonType ? data.lessonType.replace(/_/g, ' ') : 'Concept Video',
       duration_seconds: Number(data.durationSeconds || 0),
       display_order: Number(data.displayOrder || 1),
       is_premium: Boolean(data.isPremium),
@@ -498,7 +496,6 @@ export class AdminCmsService {
     if (patch.thumbnailUrl !== undefined) dbPatch.thumbnail_url = patch.thumbnailUrl;
     if (patch.lessonType !== undefined) {
       dbPatch.lesson_type = patch.lessonType;
-      dbPatch.video_type = patch.lessonType;
     }
     if (patch.durationSeconds !== undefined) dbPatch.duration_seconds = Number(patch.durationSeconds);
     if (patch.displayOrder !== undefined) dbPatch.display_order = Number(patch.displayOrder);

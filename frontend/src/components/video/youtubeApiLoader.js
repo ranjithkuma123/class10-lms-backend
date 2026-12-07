@@ -105,3 +105,35 @@ export function mapYouTubeErrorCode(code) {
 export function resetYouTubeLoaderForTests() {
   apiLoadPromise = null;
 }
+
+export function extractYouTubeVideoId(input = '') {
+  const trimmed = String(input || '').trim();
+  if (!trimmed) return '';
+  if (/^[A-Za-z0-9_-]{11}$/.test(trimmed)) return trimmed;
+
+  const patterns = [
+    /(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/embed\/|youtube\.com\/shorts\/)([A-Za-z0-9_-]{11})/,
+    /[?&]v=([A-Za-z0-9_-]{11})/,
+  ];
+  for (const re of patterns) {
+    const match = trimmed.match(re);
+    if (match?.[1]) return match[1];
+  }
+  return '';
+}
+
+export function formatPlayerTime(totalSeconds) {
+  const safe = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
+}
+
+export const YT_STATE_LABELS = {
+  [-1]: 'Ready',
+  0: 'Ended',
+  1: 'Playing',
+  2: 'Paused',
+  3: 'Buffering',
+  5: 'Cued',
+};

@@ -210,15 +210,30 @@ describe('Phase 4: Complete Student Learning Experience (Dashboard -> Subjects -
         },
       ],
     });
-    const authorizePlaybackSpy = vi.spyOn(lmsApi, 'authorizePlayback');
+    const authorizePlaybackSpy = vi.spyOn(lmsApi, 'authorizePlayback').mockResolvedValue({
+      authorized: true,
+      provider: 'youtube_unlisted',
+      playback: {
+        youtubeVideoId: 'M7lc1UVf-VE',
+        resumePositionSeconds: 120,
+      },
+      navigation: { previousLesson: null, nextLesson: null },
+      watermark: { studentCode: 'AP10-7777', identifier: 'an***@ap10.in' },
+      videoSecurity: { protectedPlaybackEnabled: true, studentWatermarkEnabled: true },
+    });
 
     renderAt(['/lessons/les-1']);
     expect(await screen.findByText(/Prof\. Venkata Rao/i)).toBeInTheDocument();
     expect(screen.getByText(/Compute HCF using a = bq \+ r/i)).toBeInTheDocument();
-    expect(await screen.findByTestId('btn-download-video')).toBeDisabled();
+    expect(authorizePlaybackSpy).toHaveBeenCalledWith('les-1');
+    expect(await screen.findByTestId('rta-youtube-player')).toBeInTheDocument();
+    expect(screen.getByTestId('knowledge-overlay-button')).toBeInTheDocument();
+    expect(screen.getByTestId('overlay-top-controls-btn')).toBeInTheDocument();
+    expect(screen.getByTestId('overlay-share-cover-btn')).toBeInTheDocument();
+    expect(screen.getByTestId('overlay-fullscreen-btn')).toBeInTheDocument();
+    expect(screen.queryByTestId('btn-download-video')).not.toBeInTheDocument();
     expect(screen.queryByTestId('btn-stream-online-legacy')).not.toBeInTheDocument();
     expect(screen.queryByTestId('btn-watch-now')).not.toBeInTheDocument();
-    expect(authorizePlaybackSpy).not.toHaveBeenCalled();
 
     // Tab 2: Handwritten Notes + Zoom control
     fireEvent.click(screen.getByRole('tab', { name: /Handwritten Notes/i }));

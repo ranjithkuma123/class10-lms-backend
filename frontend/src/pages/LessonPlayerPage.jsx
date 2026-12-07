@@ -25,15 +25,11 @@ import {
   LessonPyqPanel,
   QuickRevisionPanel,
 } from '../components/learning/LessonLearningTabs.jsx';
-import { LessonDetailsScreen } from '../components/offline/LessonDetailsScreen.jsx';
+import { LmsYouTubePlayer } from '../components/video/LmsYouTubePlayer.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useNetwork } from '../context/NetworkContext.jsx';
 import { lmsApi } from '../services/lmsApi.js';
 import { setFlagSecure } from '../services/nativeBridge.js';
-import {
-  DOWNLOAD_STATES,
-  offlineDownloadService,
-} from '../services/offlineDownloadService.js';
 
 const LEARNING_TABS = [
   { key: 'video', label: 'Video', icon: PlayCircle },
@@ -61,6 +57,10 @@ export function LessonPlayerPage() {
     : 'video';
 
   const [lessonDetails, setLessonDetails] = useState(null);
+  const [playbackAuth, setPlaybackAuth] = useState(null);
+  const [playbackLoading, setPlaybackLoading] = useState(false);
+  const [playbackError, setPlaybackError] = useState(null);
+  const [playbackMcqs, setPlaybackMcqs] = useState([]);
   const [videoQuizzes, setVideoQuizzes] = useState([]);
   const [activeGameQuizId, setActiveGameQuizId] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -127,11 +127,31 @@ export function LessonPlayerPage() {
     [lessonId]
   );
 
+  const authorizeLessonPlayback = useCallback(async () => {
+    setPlaybackLoading(true);
+    setPlaybackError(null);
+    try {
+      const auth = await lmsApi.authorizePlayback(lessonId);
+      setPlaybackAuth(auth);
+    } catch (err) {
+      setPlaybackAuth(null);
+      setPlaybackError({
+        code: err?.code || 'PLAYBACK_ERROR',
+        message: err?.message || 'Unable to authorize video playback.',
+      });
+    } finally {
+      setPlaybackLoading(false);
+    }
+  }, [lessonId]);
+
   const loadLesson = useCallback(async () => {
     setLoading(true);
     setError(null);
     setAccessDeniedCode(null);
     setProgressNotice(null);
+    setPlaybackAuth(null);
+    setPlaybackError(null);
+    setPlaybackMcqs([]);
     setTabState({
       notes: { loaded: false, loading: false, error: null, items: [] },
       concepts: { loaded: false, loading: false, error: null, items: [] },
@@ -145,62 +165,20 @@ export function LessonPlayerPage() {
       setCompleted(Boolean(details.progress?.isCompleted));
       setProgressPct(Number(details.progress?.completionPercent || 0));
 
+      if (!details?.lesson?.locked && details?.playbackCapabilities?.hasOnlinePlayback) {
+        authorizeLessonPlayback();
+      }
+
       lmsApi
         .getStudentVideoQuizzes({ lessonId })
         .then((res) => setVideoQuizzes(res.items || []))
         .catch(() => setVideoQuizzes([]));
+      lmsApi
+        .getLessonMcqs?.(lessonId)
+        ?.then((res) => setPlaybackMcqs(res?.mcqs || []))
+        ?.catch(() => setPlaybackMcqs([]));
       setActiveGameQuizId(null);
     } catch (err) {
-      if (studentId && (err?.code === 'NETWORK_OFFLINE' || err?.code === 'REQUEST_TIMEOUT' || !isOnline)) {
-        const local = await offlineDownloadService.getVerifiedLessonState({ studentId, lessonId });
-        if (local?.status === DOWNLOAD_STATES.DOWNLOADED && local.record) {
-          setLessonDetails({
-            lesson: {
-              id: lessonId,
-              title: local.record.title || 'Downloaded Lesson',
-              description: '',
-              subjectTitle: local.record.subjectTitle || 'Class 10 SSC',
-              chapterTitle: local.record.chapterTitle || 'Offline Lesson',
-              teacherName: '',
-              learningObjectives: '',
-              thumbnailUrl: local.record.thumbnailUrl || null,
-              durationSeconds: local.record.durationSeconds || 0,
-              isPremium: false,
-              locked: false,
-            },
-            progress: {
-              lastPositionSeconds: local.record.lastPositionSeconds || 0,
-              completionPercent: local.record.completed ? 100 : 0,
-              isCompleted: Boolean(local.record.completed),
-            },
-            playbackCapabilities: {
-              hasDownloadableAsset: true,
-              hasOnlinePlayback: false,
-            },
-            offlineAsset: {
-              videoAssetId: local.record.videoAssetId,
-              fileSize: local.record.fileSize,
-              qualityLabel: local.record.qualityLabel || '720p',
-              sha256Checksum: local.record.sha256Checksum,
-              isDownloadable: true,
-            },
-            watermark: {
-              studentCode: user?.studentCode || '',
-              identifier: local.record.watermarkText || user?.email || '',
-            },
-            videoSecurity: {
-              protectedPlaybackEnabled: true,
-              studentWatermarkEnabled: true,
-              screenSharingProtection: true,
-            },
-          });
-          setCompleted(Boolean(local.record.completed));
-          setProgressPct(local.record.completed ? 100 : 0);
-          setLoading(false);
-          return;
-        }
-      }
-
       if (
         [
           'SUBSCRIPTION_REQUIRED',
@@ -216,7 +194,7 @@ export function LessonPlayerPage() {
     } finally {
       setLoading(false);
     }
-  }, [lessonId, studentId, isOnline, user?.studentCode, user?.email]);
+  }, [lessonId, authorizeLessonPlayback]);
 
   useEffect(() => {
     loadLesson();
@@ -271,9 +249,31 @@ export function LessonPlayerPage() {
   const lessonDescription = lessonMeta.description || '';
   const lessonDuration = lessonMeta.durationSeconds || 0;
   const durationLabel = formatMinutesLabel(lessonDuration);
-  const notesText = tabState.notes.items
-    .map((n) => `${n.title}\n${n.contentMarkdown || ''}`)
-    .join('\n\n');
+  const authorizedYoutubeId = playbackAuth?.playback?.youtubeVideoId || '';
+  const prevLesson = playbackAuth?.navigation?.previousLesson || null;
+  const nextLesson = playbackAuth?.navigation?.nextLesson || null;
+
+  const handleKnowledgeTabOpen = useCallback(
+    (tabId) => {
+      if (tabId === 'notes') loadTabData('notes');
+      else if (tabId === 'concepts') loadTabData('concepts');
+      else if (tabId === 'ai' || tabId === 'bilingual') loadTabData('revision');
+    },
+    [loadTabData]
+  );
+
+  const knowledgeLessonData = {
+    title: lessonTitle,
+    subjectTitle: lessonMeta.subjectTitle || 'Class 10 SSC',
+    chapterTitle: lessonMeta.chapterTitle || 'Video Lesson',
+    description: lessonDescription,
+    learningObjectives: lessonMeta.learningObjectives || '',
+    teacherName: lessonMeta.teacherName || 'SSC Faculty',
+    notes: tabState.notes.items,
+    concepts: tabState.concepts.items,
+    revision: tabState.revision.items,
+    mcqs: playbackMcqs,
+  };
 
   return (
     <AppLayout
@@ -330,15 +330,104 @@ export function LessonPlayerPage() {
 
       {!loading && !error && lessonDetails && (
         <div className="lesson-player-shell">
-          {/* Lessons are played only from a verified download in private device storage */}
-          <LessonDetailsScreen
-            studentId={studentId}
-            lessonDetails={lessonDetails}
-            isOnline={isOnline}
-            notesText={notesText}
-            onUpgrade={() => navigate('/subscription')}
-            onProgressSync={handleProgressSync}
-          />
+          {/* Mobile APK uses ONLY the youtube test LmsYouTubePlayer video frame */}
+          <div style={{ padding: '12px 12px 4px', background: '#0b1120' }}>
+            {lessonMeta.locked ? (
+              <div className="rta-video-stage" data-testid="video-stage">
+                <div className="rta-stage-placeholder">
+                  <Lock size={34} color="#fbbf24" />
+                  <strong>Premium Class 10 SSC Lesson</strong>
+                  <p style={{ margin: 0, fontSize: '0.82rem', color: '#cbd5e1', maxWidth: 320 }}>
+                    Activate your Class 10 subscription to watch this lesson.
+                  </p>
+                  <button type="button" className="btn btn-emerald" onClick={() => navigate('/subscription')}>
+                    <Crown size={16} /> Unlock Access
+                  </button>
+                </div>
+              </div>
+            ) : authorizedYoutubeId ? (
+              <LmsYouTubePlayer
+                videoId={authorizedYoutubeId}
+                overlayEnabled={true}
+                placementMode="overlay"
+                showCalibration={false}
+                resumeSeconds={Number(playbackAuth?.playback?.resumePositionSeconds || lessonDetails?.progress?.lastPositionSeconds || 0)}
+                watermark={playbackAuth?.watermark || lessonDetails?.watermark}
+                videoSecurity={playbackAuth?.videoSecurity || lessonDetails?.videoSecurity}
+                lessonData={knowledgeLessonData}
+                onProgressSave={handleProgressSync}
+                onKnowledgeTabOpen={handleKnowledgeTabOpen}
+              />
+            ) : playbackLoading ? (
+              <div className="rta-video-stage" data-testid="video-stage">
+                <div className="rta-stage-placeholder">
+                  <span style={{ fontSize: '0.9rem', fontWeight: 600 }}>Preparing video player...</span>
+                </div>
+              </div>
+            ) : playbackError ? (
+              <div className="rta-video-stage" data-testid="video-stage">
+                <div className="rta-stage-placeholder" role="alert">
+                  <strong>Unable to Load Video</strong>
+                  <p style={{ margin: 0, fontSize: '0.82rem', color: '#fecaca', maxWidth: 320 }}>
+                    {playbackError.message}
+                  </p>
+                  {['SUBSCRIPTION_REQUIRED', 'SUBSCRIPTION_EXPIRED', 'SUBSCRIPTION_UNPAID'].includes(playbackError.code) ? (
+                    <button type="button" className="btn btn-emerald" onClick={() => navigate('/subscription')}>
+                      <Crown size={16} /> View Subscription Plans
+                    </button>
+                  ) : (
+                    <button type="button" className="btn btn-primary" onClick={authorizeLessonPlayback}>
+                      Retry Video
+                    </button>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div className="rta-video-stage" data-testid="video-stage">
+                <div className="rta-stage-placeholder" data-testid="video-unavailable-notice">
+                  <PlayCircle size={36} color="#38bdf8" />
+                  <strong>{lessonTitle}</strong>
+                  <p style={{ margin: 0, fontSize: '0.82rem', color: '#cbd5e1', maxWidth: 330 }}>
+                    {!isOnline
+                      ? 'Connect to mobile data or Wi-Fi to stream this YouTube lesson.'
+                      : 'No YouTube video has been attached to this lesson yet.'}
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {(prevLesson || nextLesson) && (
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                gap: 8,
+                padding: '8px 12px',
+                background: '#0b1120',
+                borderBottom: '1px solid rgba(148,163,184,0.18)',
+              }}
+            >
+              <button
+                type="button"
+                className="btn"
+                style={{ flex: 1, minHeight: 36, fontSize: '0.78rem', background: '#1e293b', color: '#e2e8f0' }}
+                disabled={!prevLesson}
+                onClick={() => prevLesson && navigate(`/lessons/${prevLesson.id}`)}
+              >
+                ← {prevLesson ? prevLesson.title : 'Start of Chapter'}
+              </button>
+              <button
+                type="button"
+                className="btn"
+                style={{ flex: 1, minHeight: 36, fontSize: '0.78rem', background: '#1e293b', color: '#e2e8f0' }}
+                disabled={!nextLesson}
+                onClick={() => nextLesson && navigate(`/lessons/${nextLesson.id}`)}
+              >
+                {nextLesson ? nextLesson.title : 'End of Chapter'} →
+              </button>
+            </div>
+          )}
 
           {/* Lesson Metadata Summary Bar */}
           <div className="lesson-meta-strip">
@@ -396,7 +485,7 @@ export function LessonPlayerPage() {
                   </h3>
                   <p style={{ margin: 0, fontSize: '0.9rem', color: 'var(--text-muted)', lineHeight: 1.55 }}>
                     {lessonDescription ||
-                      'Download this Class 10 SSC lesson to this device to watch it in the app. Online video playback is not available.'}
+                      'Watch this Class 10 SSC lesson above and tap Knowledge or Save & Notes anytime to review concepts and notes.'}
                   </p>
 
                   {lessonMeta.learningObjectives && (
